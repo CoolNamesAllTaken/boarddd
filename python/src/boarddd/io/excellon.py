@@ -36,6 +36,9 @@ taken as written, and so is every number in a file that declares decimal coordin
 Altium marks plating per section (`;TYPE=PLATED`, `;TYPE=NON_PLATED`) instead of per tool.
 A via drill (`ViaDrill`, `CastellatedDrill`) is plated whatever else the comment says.
 
+**A coordinate a line leaves out has not changed.** Altium writes `X0250906Y0021549`, then `X0260906`, then
+`Y0031549`. This took only lines with both, and one board lost 1,171 of its 2,084 holes without a word.
+
 Pure: no settings, no filesystem.
 
 Source: `magpie/pcb/excellon.py` at magpie commit 3a0374d3 (copied for boarddd phase F1; magpie's later
@@ -70,6 +73,8 @@ _TOOL_SELECT = re.compile(r"^T(\d+)\s*$", re.I)
 #: Each half of the G85 end is optional on its own -- a tool that writes only the axis that
 #: moved (`…G85X36.1`) still means a slot, and taking it for a plain hole loses the cut.
 _HOLE = re.compile(rf"^X({_NUM})Y({_NUM})(?:G85(?:X({_NUM}))?(?:Y({_NUM}))?)?", re.I)
+#: The same with one coordinate alone: the other has not changed (Altium leaves it out).
+_HELD = re.compile(rf"^(?:X({_NUM})|Y({_NUM}))(?:G85(?:X({_NUM}))?(?:Y({_NUM}))?)?\s*$", re.I)
 #: Rout-mode motion: G00 positions, G01 cuts, G02/G03 cut an arc. Each axis is optional --
 #: an omitted one holds its last value, which is how a straight cut along X is written.
 _ROUT = re.compile(rf"^G0([0-3])(?:X({_NUM}))?(?:Y({_NUM}))?", re.I)
@@ -201,6 +206,8 @@ def parse(text: str, *, keep_empty: bool = False) -> list[Hole]:
     #: mode; `at` survives a G00 so that the G01 after it knows where the cut began.
     at: tuple[float, float] | None = None
     down = False
+    #: The last position given, whatever happened since: a coordinate a line leaves out is this one's.
+    held: tuple[float | None, float | None] = (None, None)
 
     def add(x, y, x2=None, y2=None):
         """One hole from the current tool, or nothing if the tool is not one we know."""
@@ -298,22 +305,26 @@ def parse(text: str, *, keep_empty: bool = False) -> list[Hole]:
         # arc is cut as its chord, because nothing that reaches this reader draws one.
         motion = _ROUT.match(line)
         if motion:
-            x = number(motion.group(2)) * scale if motion.group(2) else (at[0] if at else None)
-            y = number(motion.group(3)) * scale if motion.group(3) else (at[1] if at else None)
+            x = number(motion.group(2)) * scale if motion.group(2) else held[0]
+            y = number(motion.group(3)) * scale if motion.group(3) else held[1]
             if x is None or y is None:
                 continue
             if down and at is not None and (x, y) != at:
                 add(at[0], at[1], x, y)
-            at = (x, y)
+            at = held = (x, y)
             continue
 
-        hit = _HOLE.match(line)
-        if hit and current is not None:
-            x, y = number(hit.group(1)) * scale, number(hit.group(2)) * scale
+        hit = _HOLE.match(line) or _HELD.match(line)
+        if hit:
+            x = number(hit.group(1)) * scale if hit.group(1) else held[0]
+            y = number(hit.group(2)) * scale if hit.group(2) else held[1]
+            if x is None or y is None:
+                continue
             # A G85 end naming only the axis that moved holds the other from the start point.
             slotted = hit.group(3) is not None or hit.group(4) is not None
             x2 = number(hit.group(3)) * scale if hit.group(3) else (x if slotted else None)
             y2 = number(hit.group(4)) * scale if hit.group(4) else (y if slotted else None)
+            held = (x2, y2) if slotted else (x, y)
             add(x, y, x2, y2)
 
     return holes
