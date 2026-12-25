@@ -29,6 +29,9 @@ view.select({ part: 'U1', pad: 33 });                      // or { net: 'GND' },
 | move, zoom | drag, wheel, two fingers | arrows, `+` `-` |
 | the whole board, the chosen part | the corners, the target on the card | `0` `Z` |
 | let go | ✕ | `Esc` |
+| flat, in space (with the 3D half) | 2D, 3D | `2` `3` |
+| turn the board in 3D | drag, two fingers, the cube | arrows |
+| take the layers apart (3D, X-ray) | ▤, Apart | |
 
 - A net lights up over the dimmed board: bright on the layers in view, fainter on the others.
 - Parts of the same kind (number or value, and package) are lit up with the chosen one.
@@ -46,6 +49,7 @@ All in board mm, y up, seen from the top; the bottom is not mirrored.
 |---|---|
 | `boardData({ name, colors, outline, holes, top, bottom, copper, parts, ... })` | from pieces. `top`, `bottom`: faces as below. `copper`: `boarddd/copper@1` ([copper.md](copper.md)). `parts`: `{ ref, value, mpn, description, package, side, x, y, rotation, fitted, pin1, polar, height_mm, box }`, or a board@1's `components`. `box` is `[x0, y0, x1, y1]` about the part's origin, unturned; without it, the box round its pads |
 | `readBoardZip(bytes)` | from the zip a server writes: `board.json` (`name`, `outline`, `holes`, `thickness_mm`, `colors`, `missing`), `top\|bottom/{copper,mask,silk,paste}.gbr`, `nets.json` (copper@1), `parts.json`. Other files are left alone |
+| `models` in `boardData()`, or `board.glb` in the zip | the design tool's 3D model, for the 3D view |
 | `boardFromGerbers([{ name, text }], { parts, colors, size })` | from fab files. Names of nets and parts come from the Gerbers' X2 attributes |
 | `boardModel(data)` | the index the viewer works on: `part`, `pads`, `net`, `goesTo(net)`, `same(ref)`, `copperAt`, `partAt`, `search` |
 
@@ -68,12 +72,40 @@ cutouts }, holes: [{ x, y, d, plated, filled, x2?, y2? }], layers: { copper, mas
 `faceContent(renderer, face, { show, palette })` is the same picture as content for a `boarddd/view2d` stage, drawn again
 at every zoom.
 
+## In 3D: `boarddd/boardview3d`
+
+The 3D half is a module of its own, because it needs three.js; without it the viewer has no 3D switch.
+
+```js
+const view = createBoardView(host, {
+  data,
+  solid: async (...args) => (await import('boarddd/boardview3d')).createSolidView(...args),   // loaded when 3D is opened
+  models: async () => ({ glb: await (await fetch(url)).arrayBuffer() }),                      // default: data.models
+});
+```
+
+- The board is a solid with its real faces (the same `facePicture()`), its holes open. Parts are matched to the model's bodies
+  by name, else by place (`boarddd/models`); `view.solid.report()` says how many. The model's own board is not shown.
+- A part without a body gets a plain block, as large as its box and as high as its `height_mm`. Without a height there is
+  none: the chosen part is marked on the board itself.
+- A body over more than half of the board (a shield, a lid) would hide everything: it has a switch of its own, off at first,
+  and is seen through when it is chosen.
+- A press on a body chooses the part, one on a face the pad, trace or area there. A net glows on every layer in the X-ray;
+  its parts stay solid, the others turn to glass.
+- In the X-ray every layer is a sheet; `apart` (0 to 1) takes them apart, with the vias between them. A press goes through to
+  the first trace or pad on the line of sight.
+- A Draco-compressed model needs three's decoder: `{ glb, dracoLoader }`.
+
+For a page that shows one part in three.js: `createFaceSheet(under, { picture })` lays the board's real face under it, in the
+part's own frame. `under` is `{ at: [a, b, c, d, e, f], window: [x0, y0, x1, y1] }` (board to part: x = aX + bY + c, y = dX + eY +
+f); `picture(bounds, show, under)` returns the canvas, usually `facePicture()`'s.
+
 ## A link
 
 `view.link()` and the `change` event give what is on show as short strings; only what differs from a freshly opened board.
 
 `part` `pad` `net` · `side=bottom` · `look=xray` · `on=F.Cu,In1.Cu` (X-ray layers) · `off=mask,silk` `with=paste,names`
-(switches) · `z=cx,cy,w` (the area on show)
+(switches) · `z=cx,cy,w` (the area on show) · `dim=3d` `apart=0.5`
 
 `parseBoardState(params)` reads them back and leaves out what it can't read. A part, pad or net that the board doesn't have
 is said over the board. Which design it is stays the page's business.
@@ -84,15 +116,15 @@ For a page that must not trust what draws customer files: a frame with `sandbox=
 by its policy, no network. The page fetches the board and the renderer's wasm and hands both in.
 
 ```sh
-node scripts/build-boardview-frame.mjs --out boardview-frame.html      # one file; .js: the script alone
+node scripts/build-boardview-frame.mjs --out boardview-frame.html      # one file; .js: the script alone; --3d: with 3D
 ```
 
-Policy: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src blob: data:`.
-Messages, all `{ boardview: 1, type, ... }`:
+Policy: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src blob: data:`,
+and `worker-src blob:` for a Draco-compressed model. Messages, all `{ boardview: 1, type, ... }`:
 
 | to the frame | |
 |---|---|
-| `open` | `wasm`, `board` (ArrayBuffers: `wasm_gerber_processor_bg.wasm`, the zip); `link`, `theme`, `list`, `links: { part: [{ id, label }], net: [...] }` |
+| `open` | `wasm`, `board` (ArrayBuffers: `wasm_gerber_processor_bg.wasm`, the zip); `link`, `theme`, `list`, `links: { part: [{ id, label }], net: [...] }`; with 3D `glb` (else the zip's `board.glb`) and `dracoDecoder: { js, wasm }` for a compressed one |
 | `show` | `link` |
 | `theme` | `light`, `dark` or null |
 

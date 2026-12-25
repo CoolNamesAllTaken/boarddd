@@ -105,6 +105,19 @@ test('no model: blocks of the height the list gives, nothing where there is none
   expect(r.z[0]).toBeCloseTo(1.6, 5);
   expect(r.z[1]).toBeCloseTo(2.1, 5);
   expect([r.c1, r.r1]).toEqual([null, null]);
+  // a lid over the board: only when asked for, or chosen
+  await page.evaluate(async () => {
+    const { minX, minY, maxX, maxY } = data.bounds;
+    const lid = { ref: 'LID1', value: 'Lid', side: 'top', x: minX, y: minY, rotation: 0, fitted: true, box: [1, 1, maxX - minX - 1, maxY - minY - 1], height_mm: 3 };
+    await open_({ data: { ...data, parts: [...data.parts, lid] }, models: null, state: { dim: '3d' } });
+  });
+  const seen = () => page.evaluate(() => { const o = []; view.solid.viewer.content.traverse((n) => { if (n.isMesh && n.userData.ref === 'LID1') o.push(n.visible); }); return o; });
+  expect(await page.evaluate(() => view.solid.report().covers)).toEqual(['LID1']);
+  expect(await seen()).toEqual([false]);
+  await page.getByRole('button', { name: 'What is shown' }).click();
+  await page.locator('.bdv-pop').getByRole('button', { name: 'Shield, lid' }).click();
+  expect(await seen()).toEqual([true]);
+  expect(await page.evaluate(() => view.link().with)).toBe('cover');
 });
 
 test('a model that cannot be read, or no 3D at all: said, and the board is still there', async ({ page }) => {

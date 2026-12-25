@@ -9,6 +9,8 @@ PR review) and internal tools. Framework-free ES modules, no build step, `.d.ts`
   compare modes (side by side, diff, onion, swipe), ink diff of SVG sheets, measure, overlays, picking.
 - **`boarddd/boardview`**: the board viewer: real faces, an X-ray of the copper, parts and nets chosen on the board or in
   a list, links; also in a closed frame. See [docs/boardview.md](docs/boardview.md).
+- **`boarddd/boardview3d`**: its 3D half (three.js): the board with its parts by name, nets on every layer, layers taken
+  apart; and the board's real face as a sheet under one part.
 - **`boarddd/geom`**: pure geometry, no three.js: coordinate frames, outlines and winding, round
   holes and stadium slots, hole budget, KiCad pad shapes (shape offset, rotation, roundrect, ...).
 - **`boarddd/board`**: the board solid from an outline and drills (plated barrels, caps, UVs), face
@@ -459,7 +461,7 @@ coordinates), z up out of the top copper, board bottom face at z = 0 and top fac
   `PW_PORT` changes the server port (several checkouts at once).
 - `boarddd/boardview`: the data, the part and net index and links under node (`test/boardview/`); in a browser, on
   royalblue54L_feather: choosing on the board and in the list, nets, X-ray, keys, fingers, a board without names, no WebGL,
-  and the built frame under its policy (`PW_SHOTS=dir` saves pictures). `PW_BROWSER=webkit` runs any browser test there;
+  and the built frame under its policy (`PW_SHOTS=dir` saves pictures); the same in 3D (`boardview3d.spec.mjs`). `PW_BROWSER=webkit` runs any browser test there;
   `PW_EXECUTABLE` names the browser.
 - `boarddd/model`: `validateBoard` against the shared cases in `fixtures/model/` (pytest runs the same
   file), and the royalblue54L_feather golden `board.json` against boarddd's own `.kicad_mod` parser and

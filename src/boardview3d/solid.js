@@ -84,6 +84,9 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
   sides.bottom.name = 'parts-bottom';
   const bodies = new Map(); // ref -> [mesh]
   const heights = new Map(); // ref -> how far its body stands off its side of the board
+  const covers = new Set(); // a shield, a lid: bodies over most of the board, which would hide it
+  const COVERS = 0.5;
+  const coversBoard = (box) => (box.max.x - box.min.x) * (box.max.y - box.min.y) > COVERS * (b.maxX - b.minX) * (b.maxY - b.minY);
   const block = new THREE.BoxGeometry(1, 1, 1);
   const blockMaterial = new THREE.MeshStandardMaterial({ color: '#40464d', roughness: 0.75 });
   function addBlocks() {
@@ -97,6 +100,7 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
       Object.assign(mesh.userData, { ref: p.ref, orig: blockMaterial });
       sides[p.side].add(mesh);
       bodies.set(p.ref, [mesh]);
+      if (coversBoard({ min: { x: p.bounds.minX, y: p.bounds.minY }, max: { x: p.bounds.maxX, y: p.bounds.maxY } })) covers.add(p.ref);
       heights.set(p.ref, p.height_mm);
     }
   }
@@ -121,6 +125,7 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
       }
       if (!part.fitted) continue;
       bodies.set(ref, c.meshes);
+      if (coversBoard(c.box)) covers.add(ref);
       heights.set(ref, Math.max(0, side === 'top' ? c.box.max.z + lift - thickness : -c.box.min.z));
     }
     // bodies nobody could name are shown too, without a name
@@ -292,7 +297,12 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
         : same.has(ref) ? material('#7cc4ff', 1, 0.15)
           : state.look === 'xray' ? material('#aab4bd', 0.25, 0)
             : on && !on.has(ref) ? material('#aab4bd', 0.22, 0) : null;
-      for (const mesh of meshes) mesh.material = m ?? mesh.userData.orig;
+      const cover = covers.has(ref);
+      const chosen = ref === state.part?.ref;
+      for (const mesh of meshes) {
+        mesh.material = cover && chosen && !state.show.cover ? material(CHOSEN, 0.35, 0.2) : m ?? mesh.userData.orig;
+        mesh.visible = !cover || chosen || state.show.cover;
+      }
     }
     sides.top.visible = state.show.parts !== false;
     sides.bottom.visible = state.show.parts !== false;
@@ -380,9 +390,9 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
       viewer.requestRender();
     },
     setTheme(next) { viewer.setTheme(next); backdrop = null; if (state) arrange(); },
-    /** What was matched: { bodies, blocks, method, unmatched } */
+    /** What was matched: { bodies, blocks, covers, method, unmatched } */
     report() {
-      return { bodies: prepared?.comps.size ?? 0, blocks: [...bodies.values()].filter((m) => m[0].geometry === block).length, method: prepared?.report.method ?? 'none', unmatched: prepared?.report.unmatched ?? [] };
+      return { bodies: prepared?.comps.size ?? 0, blocks: [...bodies.values()].filter((m) => m[0].geometry === block).length, covers: [...covers], method: prepared?.report.method ?? 'none', unmatched: prepared?.report.unmatched ?? [] };
     },
     destroy() {
       destroyed = true;

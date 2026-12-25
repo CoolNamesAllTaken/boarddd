@@ -8,12 +8,16 @@ import { partCorners } from './data.js';
 const natural = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 const prefix = (ref) => /^[^\d]*/.exec(ref)[0];
 
+/** What KiCad writes for characters it keeps out of names. */
+const KICAD_ESCAPES = { slash: '/', backslash: '\\', lt: '<', gt: '>', colon: ':', dblquote: '"', quote: "'", bar: '|', space: ' ', brace: '{' };
+
 /**
  * A net's name as a person reads it: no leading slash, a net KiCad named after a pin as "U1 · NTC", an unconnected pin as
  * "U1 · pin 9, not connected". `~{RESET}` keeps its marks (see netParts()).
  */
 export function netLabel(name) {
   return String(name ?? '')
+    .replace(/\{(slash|backslash|lt|gt|colon|dblquote|quote|bar|space|brace)\}/g, (_all, word) => KICAD_ESCAPES[word])
     .replace(/^\/(?=[^/]*$)/, '')
     .replace(/^unconnected-\((.*?)-(.*)-Pad([^)]*)\)$/, '$1 · pin $3, not connected')
     .replace(/^Net-\((.*)-(?:Pad)?([^)]*)\)$/, '$1 · $2');

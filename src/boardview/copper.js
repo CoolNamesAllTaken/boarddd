@@ -162,12 +162,15 @@ export function createCopperPainter(model) {
       }, rect);
     },
     /** One net's copper on one layer, on nothing. */
-    net(name, layer, { color = '#ffd23f', rect }) {
+    net(name, layer, { color = '#ffd23f', areaAlpha = 0.4, rect }) {
       const n = model.net(name);
       return draw((g) => {
         if (!n) return;
         cut(g, model.data.outline);
-        paintCopper(g, copperPaths({ zones: n.zones.filter((z) => z.layer === layer), pads: n.pads.filter((p) => p.layers.includes(layer)), tracks: n.tracks.filter((t) => t.layer === layer) }), color);
+        g.globalAlpha = areaAlpha; // thin: a ground plane would hide all that lies under it
+        paintCopper(g, copperPaths({ zones: n.zones.filter((z) => z.layer === layer) }), color);
+        g.globalAlpha = 1;
+        paintCopper(g, copperPaths({ pads: n.pads.filter((p) => p.layers.includes(layer)), tracks: n.tracks.filter((t) => t.layer === layer) }), color);
         rings(g, n.vias, color, (v) => spans(v, layer));
       }, rect);
     },

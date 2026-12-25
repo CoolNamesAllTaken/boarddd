@@ -13,7 +13,7 @@ import { createPanel, layerName } from './panel.js';
 import { formatBoardState, SWITCHES } from './state.js';
 import { BOARD_VIEW_CSS } from './style.js';
 
-const SWITCH_NAMES = { copper: 'Copper', holes: 'Holes', mask: 'Soldermask', silk: 'Silkscreen', paste: 'Solder paste', pin1: 'Pin 1', names: 'Names', parts: 'Parts' };
+const SWITCH_NAMES = { copper: 'Copper', holes: 'Holes', mask: 'Soldermask', silk: 'Silkscreen', paste: 'Solder paste', pin1: 'Pin 1', names: 'Names', parts: 'Parts', cover: 'Shield, lid' };
 const nothing = () => draw(() => {});
 
 /**
@@ -209,7 +209,7 @@ export function createBoardView(host, options = {}) {
       pressed(node, on);
       return node;
     };
-    const faceColors = { copper: '#d9a93e', holes: '#6b747d', mask: '#3d8b5a', silk: '#ffffff', paste: '#aab4bd', pin1: '#ff3ea5', names: '#ffffff', parts: '#8d96a0' };
+    const faceColors = { copper: '#d9a93e', holes: '#6b747d', mask: '#3d8b5a', silk: '#ffffff', paste: '#aab4bd', pin1: '#ff3ea5', names: '#ffffff', parts: '#8d96a0', cover: '#c3cad1' };
     const plain = (key) => one(key, SWITCH_NAMES[key], S.show[key], faceColors[key], () => set({ show: { [key]: !S.show[key] } }), FACE_LAYERS.includes(key) && key !== 'holes' ? data.faces[S.side].missing[key] ?? '' : '');
     const focus = pop.contains(document.activeElement) ? document.activeElement.dataset.switch : null;
     const drawn = S.look === 'xray'
@@ -222,7 +222,7 @@ export function createBoardView(host, options = {}) {
     const slider = S.dim === '3d' && S.look === 'xray' ? h('label', { class: 'bdv-apart', title: 'Take the layers apart' }, 'Apart',
       h('input', { type: 'range', min: 0, max: 1, step: 0.02, 'aria-label': 'Layers apart', data: { switch: 'apart' }, on: { input: (e) => { S.apart = Number(e.target.value); paint(); changed(); } } })) : null;
     if (slider) slider.lastChild.value = String(S.apart);
-    pop.replaceChildren(...drawn, ...(slider ? [h('hr'), slider] : []), h('hr'), ...(S.dim === '3d' ? ['parts', 'pin1'] : ['pin1', 'names']).map(plain));
+    pop.replaceChildren(...drawn, ...(slider ? [h('hr'), slider] : []), h('hr'), ...(S.dim === '3d' ? ['parts', ...(solidNow?.report().covers.length ? ['cover'] : []), 'pin1'] : ['pin1', 'names']).map(plain));
     if (focus) [...pop.children].find((n) => n.dataset?.switch === focus)?.focus();
   }
   function listed(on) { body.classList.toggle('is-wide', !on); pressed(bar.list, on); }

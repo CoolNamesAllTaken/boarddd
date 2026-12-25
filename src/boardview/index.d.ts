@@ -141,13 +141,13 @@ export type CopperPainter = {
   xray(layers: string[], options: { side?: BoardSide; colors?: Record<string, string>; alpha?: number; areaAlpha?: number; rect: Bounds }): DrawContent;
   /** One layer, or one net's copper on one layer, on nothing (a sheet in 3D). */
   layer(layer: string, options: { color?: string; alpha?: number; areaAlpha?: number; rect: Bounds }): DrawContent;
-  net(name: string, layer: string, options: { color?: string; rect: Bounds }): DrawContent;
+  net(name: string, layer: string, options: { color?: string; areaAlpha?: number; rect: Bounds }): DrawContent;
   lit(nets: string[], options: { near?: string[] | null; color?: string; dim?: number; rect: Bounds }): DrawContent;
 };
 export declare function createCopperPainter(model: BoardModel): CopperPainter;
 
 // --- state.js: a link
-export type SwitchName = FaceLayer | 'pin1' | 'names' | 'parts';
+export type SwitchName = FaceLayer | 'pin1' | 'names' | 'parts' | 'cover';
 export type BoardViewState = {
   part?: string | null; pad?: string | null; net?: string | null; side?: BoardSide; look?: 'real' | 'xray';
   /** X-ray: the copper layers on show; null: every one. */
@@ -208,7 +208,8 @@ export type SolidView = {
   turn(right: number, up: number, closer?: number): void;
   zoomTo(what: { ref?: string | null; bounds?: Bounds | null }): void;
   setTheme(theme: 'light' | 'dark'): void;
-  report(): { bodies: number; blocks: number; method: string; unmatched: string[] };
+  /** `covers`: parts over most of the board (a shield, a lid), shown only when switched on or chosen. */
+  report(): { bodies: number; blocks: number; covers: string[]; method: string; unmatched: string[] };
   destroy(): void;
 };
 export type SolidViewFactory = (host: HTMLElement, options: SolidViewOptions) => SolidView | Promise<SolidView>;
