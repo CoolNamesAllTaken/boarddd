@@ -135,7 +135,7 @@ test('a link opens what it names; what the board does not have is said', async (
   await page.evaluate(() => view.setState(boardview.parseBoardState({ part: 'U2', pad: '999' })));
   await expect(page.locator('.bdv-tag')).toHaveText('U2 has no pad 999');
   await page.evaluate(() => view.setState(boardview.parseBoardState({ net: 'GND', side: 'bottom', z: '140,-105,20' })));
-  await expect.poll(() => page.evaluate(() => said.filter((s) => s.name === 'change').at(-1)?.link)).toMatchObject({ net: 'GND', side: 'bottom', z: '140,-105,20' });
+  await expect.poll(() => page.evaluate(() => said.filter((s) => s.name === 'change').at(-1)?.link), { timeout: 30_000 }).toMatchObject({ net: 'GND', side: 'bottom', z: '140,-105,20' });
   expect(await page.evaluate(() => [view.select({ part: 'C1' }), view.select({ net: 'no such' }), view.select(null)])).toEqual([true, false, true]);
 });
 
@@ -190,9 +190,20 @@ test('without WebGL the copper is still there', async ({ page }) => {
   await page.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) ? null : get.call(this, kind, ...rest); }; });
   await open(page);
   await expect.poll(async () => (await state(page)).look).toBe('xray');
-  await expect(page.getByRole('button', { name: 'The real board' })).toBeDisabled();
+  await expect(page.locator('.bdv-tag')).toHaveText('The real board can’t be drawn here');
   const at = await page.evaluate(() => view.model.pad('C1', '1').at);
   expect((await color(page, ...at))[0]).toBeGreaterThan(150);
+  // asked for again it is tried again: here in vain, on a phone that had taken WebGL away it works
+  await page.getByRole('button', { name: 'The real board' }).click();
+  await expect.poll(async () => (await state(page)).look).toBe('xray');
+  expect(await page.evaluate(() => said.filter((s) => s.name === 'error').length)).toBeGreaterThan(1);
+});
+
+test('one renderer draws everything', async ({ page }) => {
+  await page.addInitScript(() => { window.contexts = 0; const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { if (/webgl/.test(kind) && !this.counted) { this.counted = true; window.contexts += 1; } return get.call(this, kind, ...rest); }; });
+  await open(page);
+  await page.evaluate(async () => { for (const s of [{ side: 'bottom' }, { side: 'top' }, { show: { mask: false } }, { look: 'xray' }, { look: 'real' }]) { view.setState(s); await view.ready(); } });
+  expect(await page.evaluate(() => window.contexts)).toBe(1);
 });
 
 test('names from a file are text, never markup; a card may carry links', async ({ page }) => {

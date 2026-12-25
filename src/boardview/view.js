@@ -2,7 +2,7 @@
 // the lists beside it. Everything is handed in (boardData() or readBoardZip()); it fetches nothing and stores nothing, so
 // it also runs in a closed frame. What it shows is a state a page may keep in its address (state.js).
 import { createGerberRenderer } from '../gerber/index.js';
-import { draw, layers as layerContent } from '../view2d/content.js';
+import { draw, inTurn, layers as layerContent, renderContent } from '../view2d/content.js';
 import { createStage, measureText, STAGE_CSS } from '../view2d/stage.js';
 import { createCopperPainter, xrayColor } from './copper.js';
 import { button, h, icon, netText } from './dom.js';
@@ -37,13 +37,22 @@ export function createBoardView(host, options = {}) {
   const model = boardModel(data);
   const listeners = new Map();
   const emit = (name, payload) => { for (const fn of listeners.get(name) ?? []) fn(payload); };
-  const renderer = options.renderer ?? (() => createGerberRenderer(document.createElement('canvas'), rendererOptions));
+  // one renderer for everything the viewer draws; a new one after a failure (a phone takes a page's WebGL away in the background)
+  let made = null;
+  const renderer = () => (made ??= Promise.resolve(options.renderer
+    ? (typeof options.renderer === 'function' ? options.renderer() : options.renderer)
+    : createGerberRenderer(document.createElement('canvas'), rendererOptions)));
+  const letGo = () => {
+    if (made && !options.renderer) made.then((r) => inTurn(r, () => r.dispose())).catch(() => {});
+    made = null;
+  };
   const painted = Object.values(data.faces).some((f) => Object.values(f.layers).some(Boolean));
   const colors = { ...(data.colors.mask ? { mask: data.colors.mask } : {}), ...(data.colors.silkscreen ? { silk: data.colors.silkscreen } : {}), ...(data.colors.finish ? { finish: data.colors.finish } : {}), ...palette };
 
   const S = { side: 'top', look: painted ? 'real' : 'xray', layers: null, show: { ...SWITCHES }, part: null, pad: null, net: null, hot: null };
-  let noFace = painted ? '' : 'No copper, soldermask or silkscreen in the files';
-  let problem = '';
+  let noFace = painted ? '' : 'No copper, soldermask or silkscreen in the files'; // why there is no real board to see
+  let problem = ''; // about what was asked for
+  let broken = ''; // about the drawing
   let destroyed = false;
 
   // --- the page
@@ -58,7 +67,7 @@ export function createBoardView(host, options = {}) {
   const grow = Math.max(data.bounds.maxX - data.bounds.minX, data.bounds.maxY - data.bounds.minY) * 0.01;
   const area = { minX: data.bounds.minX - grow, maxX: data.bounds.maxX + grow, minY: data.bounds.minY - grow, maxY: data.bounds.maxY + grow };
   const coarse = globalThis.matchMedia?.('(pointer: coarse)').matches;
-  const stage = createStage(board, { bounds: area, renderer, padding: 0.02, paddingPx: 14, maxPixels: coarse ? 6e6 : 9e6, maxScale: 1500, injectCss: false, dblclickFit: false });
+  const stage = createStage(board, { bounds: area, padding: 0.02, paddingPx: 14, maxPixels: coarse ? 6e6 : 9e6, maxScale: 1500, injectCss: false, dblclickFit: false });
   const painter = createCopperPainter(model);
 
   // --- what is drawn: the board, the marks printed on it in the X-ray, the net lit up
@@ -75,7 +84,15 @@ export function createBoardView(host, options = {}) {
     if (S.look !== 'xray' || noFace) return nothing();
     const face = data.faces[S.side].layers;
     const on = [['paste', [0.72, 0.76, 0.8], 0.8], ['silk', [1, 1, 1], 0.75]].filter(([k]) => S.show[k] && face[k]);
-    return on.length ? once(`p${S.side}${on.map((x) => x[0])}`, () => layerContent(on.map(([k, color, alpha]) => ({ source: face[k], color, alpha, name: k })), { rect: area })) : nothing();
+    if (!on.length) return nothing();
+    return once(`p${S.side}${on.map((x) => x[0])}`, () => {
+      const print = layerContent(on.map(([k, color, alpha]) => ({ source: face[k], color, alpha, name: k })), { rect: area });
+      return draw(async (g, job) => {
+        const { canvas } = await renderContent(print, job, renderer);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.drawImage(canvas, 0, 0);
+      }, area);
+    });
   }
   function litContent() {
     if (!S.net || !model.net(S.net)) return null;
@@ -159,12 +176,12 @@ export function createBoardView(host, options = {}) {
   function say(words = null) {
     let text = words;
     const m = stage.getMeasure();
-    if (problem) text = problem;
+    if (problem || broken) text = problem || broken;
     else if (text == null && stage.tool === 'measure') text = m ? measureText(m) : 'Press two points';
     else if (text == null && S.pad) text = [S.part.ref, S.pad.number && ` pad ${S.pad.number}`, S.net && ' · ', ...(S.net ? netText(S.net) : [])].filter(Boolean);
     else if (text == null && S.net) text = netText(S.net);
     tag.hidden = !text?.length;
-    tag.classList.toggle('is-problem', Boolean(problem));
+    tag.classList.toggle('is-problem', Boolean(problem || broken));
     tag.replaceChildren(...(Array.isArray(text) ? text : text ? [text] : []));
   }
 
@@ -217,17 +234,18 @@ export function createBoardView(host, options = {}) {
   }
   /** What a press at a point means: a pad first, then the part there, then a track, a via or an area. */
   function what(x, y, slack) {
-    const hit = model.copperAt(x, y, [...new Set([...(S.side === 'bottom' ? [model.outer.bottom] : [model.outer.top]), ...inView()])].filter((l) => l && inView().includes(l)), slack);
+    const near = S.side === 'bottom' ? inView().reverse() : inView();
+    const hit = model.copperAt(x, y, near, slack);
     const part = model.partAt(x, y, S.side) ?? model.partAt(x, y, S.side, slack);
     if (hit?.kind === 'pad' && hit.ref && model.part(hit.ref)) return { part: hit.ref, pad: hit.number };
     if (part && !(S.look === 'xray' && hit && hit.kind !== 'zone')) return { part: part.ref };
     return hit?.net ? { net: hit.net } : null;
   }
-  const slackPx = () => (coarse ? 10 : 5) * stage.mmPerPx();
+  const reach = (e) => (e.event.pointerType === 'touch' ? 10 : 5) * stage.mmPerPx();
   stage.on('click', (e) => {
     if (!pop.hidden) popup(false);
     if (stage.tool === 'measure') return;
-    select(what(e.x, e.y, slackPx()));
+    select(what(e.x, e.y, reach(e)));
   });
   stage.on('measure', () => say());
 
@@ -240,7 +258,7 @@ export function createBoardView(host, options = {}) {
     waiting ||= requestAnimationFrame(() => {
       waiting = 0;
       if (!over || destroyed) return;
-      const w = what(over.x, over.y, slackPx());
+      const w = what(over.x, over.y, reach(over));
       const part = w?.part ? model.part(w.part) : null;
       if (part !== S.hot) { S.hot = part; marks.redraw(); }
       if (!w) return say();
@@ -277,8 +295,8 @@ export function createBoardView(host, options = {}) {
     pressed(bar.bottom, S.side === 'bottom');
     pressed(bar.real, S.look === 'real');
     pressed(bar.xray, S.look === 'xray');
-    bar.real.disabled = Boolean(noFace);
-    if (noFace) bar.real.title = noFace;
+    bar.real.disabled = !painted;
+    bar.real.title = noFace || 'As the board comes back';
     bar.xray.disabled = !model.layers.length;
     if (!model.layers.length) bar.xray.title = data.missing.nets;
     if (!pop.hidden) switches();
@@ -288,7 +306,8 @@ export function createBoardView(host, options = {}) {
   }
   function set({ side: to, look, layers, show } = {}) {
     if (to) S.side = to === 'bottom' ? 'bottom' : 'top';
-    if (look) S.look = (look === 'xray' && model.layers.length) || noFace ? 'xray' : 'real';
+    if (look === 'real' && painted) noFace = ''; // asked for again: tried again
+    if (look) S.look = (look === 'xray' && model.layers.length) || !painted ? 'xray' : 'real';
     if (layers !== undefined) S.layers = layers && model.layers.some((l) => !layers.includes(l)) ? model.layers.filter((l) => layers.includes(l)) : null;
     if (show) for (const key of Object.keys(SWITCHES)) if (typeof show[key] === 'boolean') S.show[key] = show[key];
     refresh();
@@ -319,14 +338,18 @@ export function createBoardView(host, options = {}) {
     if (e.busy) slow = setTimeout(() => { busy.hidden = false; }, 250); else busy.hidden = true;
   });
   stage.on('error', ({ error }) => {
-    emit('error', { error });
-    if (S.look === 'real' && !noFace) {
+    letGo();
+    if (S.look === 'real') {
       // no WebGL here, or a layer that can't be read: the copper needs neither
       noFace = 'The real board can’t be drawn here';
-      if (model.layers.length) set({ look: 'xray' });
+      broken = noFace;
+      if (model.layers.length) {
+        set({ look: 'xray' });
+        setTimeout(() => { broken = ''; if (!destroyed) say(); }, 4000);
+      }
     }
-    if (!model.layers.length) problem = noFace || 'The board can’t be drawn here';
     say();
+    emit('error', { error });
   });
 
   listed(options.list !== false);
@@ -353,6 +376,7 @@ export function createBoardView(host, options = {}) {
       cancelAnimationFrame(waiting);
       marks.remove();
       stage.destroy();
+      letGo();
       root.remove();
       listeners.clear();
     },

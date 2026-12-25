@@ -4,11 +4,11 @@ import { formatBoardState, LINK_KEYS, parseBoardState, SWITCHES } from '../../sr
 
 test('a fresh board has an empty link', () => {
   assert.deepEqual(formatBoardState({ side: 'top', look: 'real', layers: null, show: { ...SWITCHES }, region: null }), {});
-  assert.deepEqual(parseBoardState({}), { part: null, pad: null, net: null, side: 'top', look: 'real', layers: null, show: {}, region: null });
+  assert.deepEqual(parseBoardState({}), { part: null, pad: null, net: null, side: 'top', look: 'real', layers: null, show: { ...SWITCHES }, region: null });
 });
 
 test('a state comes back from its link', () => {
-  const state = { part: 'U1', pad: '33', net: null, side: 'bottom', look: 'xray', layers: ['F.Cu', 'In1.Cu'], show: { silk: false, paste: true, pin1: false }, region: { cx: 5.25, cy: 7.5, w: 12 } };
+  const state = { part: 'U1', pad: '33', net: null, side: 'bottom', look: 'xray', layers: ['F.Cu', 'In1.Cu'], show: { ...SWITCHES, silk: false, paste: true, pin1: false }, region: { cx: 5.25, cy: 7.5, w: 12 } };
   const link = formatBoardState(state);
   assert.ok(Object.keys(link).every((k) => LINK_KEYS.includes(k)));
   assert.deepEqual(parseBoardState(new URLSearchParams(new URLSearchParams(link).toString())), state);
@@ -19,7 +19,7 @@ test('a state comes back from its link', () => {
 test('a part comes before a net; nonsense is left out', () => {
   assert.deepEqual(formatBoardState({ part: 'C1', net: 'GND' }), { part: 'C1' });
   const s = parseBoardState({ part: 'C1', net: 'GND', side: 'left', look: '<b>', off: 'mask,evil,paste', with: 'names,copper', z: '1,2,x' });
-  assert.deepEqual(s, { part: 'C1', pad: null, net: null, side: 'top', look: 'real', layers: null, show: { mask: false, names: true }, region: null });
+  assert.deepEqual(s, { part: 'C1', pad: null, net: null, side: 'top', look: 'real', layers: null, show: { ...SWITCHES, mask: false, names: true }, region: null });
   assert.equal(parseBoardState({ part: 'x'.repeat(400) }).part, null);
   assert.equal(parseBoardState(null).part, null);
 });

@@ -166,7 +166,7 @@ test('kipr layout: boarddd, three and occt side by side; imports resolve in node
   const commit = fs.readFileSync(`${v}/boarddd/COMMIT`, 'utf8').split('\n');
   assert.equal(commit[0], TAGGED);
   assert.equal(commit[1], `boarddd ${PKG.version} (tag v9.9.9)`);
-  assert.equal(commit[2], 'subpaths: geom board footprint models scene gerber view2d model impedance nets copper');
+  assert.equal(commit[2], 'subpaths: geom board footprint models scene gerber view2d boardview model impedance nets copper');
   assert.equal(commit[3], 'with: third_party/wasm-gerber-renderer');
   assert.equal(commit[4], 'imports: three rewritten to ../three');
   assert.match(commit[5], new RegExp(`^three: ${THREE_VERSION.replace(/\./g, '\\.')} sha512-[A-Za-z0-9+/]+=* -> \\.\\./three$`));

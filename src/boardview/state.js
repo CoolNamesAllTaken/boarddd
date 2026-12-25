@@ -36,7 +36,7 @@ export function formatBoardState(s = {}) {
 /** The state in a link's parameters (URLSearchParams or an object); what it doesn't know or can't read is left out. */
 export function parseBoardState(params) {
   const get = (key) => (typeof params?.get === 'function' ? params.get(key) : params?.[key]) ?? null;
-  const show = {};
+  const show = { ...SWITCHES };
   for (const k of words(get('off')) ?? []) if (SWITCHES[k] === true) show[k] = false;
   for (const k of words(get('with')) ?? []) if (SWITCHES[k] === false) show[k] = true;
   const part = text(get('part'));
