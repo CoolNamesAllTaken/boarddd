@@ -45,6 +45,10 @@ test('the parts stand on the board by name; a press on a body or a pad chooses i
   const pad = await page.evaluate(() => view.model.pad('C1', '1').at);
   await press(page, ...pad, 1.6);
   expect(await state(page)).toMatchObject({ part: 'C1', pad: '1', side: 'top' });
+  // into the open hole of a pad: the pad
+  const through = await page.evaluate(() => { const m = view.model; const h = data.holes.find((q) => q.plated && !q.filled && q.x2 == null && q.d > 0.7 && m.copperAt(q.x, q.y, [m.outer.top])?.kind === 'pad' && !m.partAt(q.x, q.y, 'top')?.height_mm && !['J3', 'J4', 'J5'].includes(m.copperAt(q.x, q.y, [m.outer.top]).ref)); return { at: [h.x, h.y], ref: m.copperAt(h.x, h.y, [m.outer.top]).ref }; });
+  await press(page, ...through.at, 1.6);
+  expect(await state(page)).toMatchObject({ part: through.ref });
   // and one on the other side, seen from below
   await page.getByRole('button', { name: 'Bottom side' }).click();
   const low = await page.evaluate(() => { const p = view.model.copper.pads.find((q) => q.ref && q.layers.length === 1 && q.layers[0] === 'B.Cu' && !data.holes.some((h) => Math.hypot(h.x - q.at[0], h.y - q.at[1]) < h.d / 2 + 0.1)); return { at: p.at, ref: p.ref }; });

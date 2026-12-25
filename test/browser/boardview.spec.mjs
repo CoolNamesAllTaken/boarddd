@@ -255,6 +255,37 @@ test('a page with styles of its own (Bootstrap and the like) does not reach into
   expect(await look()).toEqual(before);
 });
 
+test('turned over, the old side is gone at once; the shape of the board stands until the new one is drawn', async ({ page }) => {
+  await open(page);
+  const r = await page.evaluate(async () => {
+    const pad = view.model.pad('C1', '1').at;
+    const at = () => { const c = view.stage.capture(); const [px, py] = view.stage.toScreen(...pad); return [...c.getContext('2d').getImageData(Math.round(px), Math.round(py), 1, 1).data].slice(0, 3); };
+    const gold = at();
+    view.setState({ side: 'bottom' });
+    const between = at();
+    await view.ready();
+    return { gold, between, after: at(), pictures: view.stage.stats().tiles[0].filter((t) => t.base).length };
+  });
+  expect(r.gold[0]).toBeGreaterThan(r.gold[2] + 60);
+  expect(r.between[2]).toBeGreaterThan(r.between[0] + 40); // the blue mask's color, no pad of the top
+  expect(r.pictures).toBeGreaterThan(1);
+});
+
+test('a slot in a pad is open in the X-ray, as a round hole is', async ({ page }) => {
+  await open(page, { look: 'xray', off: 'silk,pin1' });
+  const at = await page.evaluate(() => { const s = data.holes.find((h) => h.x2 != null && h.plated && !h.filled); return [(s.x + s.x2) / 2, (s.y + s.y2) / 2]; });
+  await page.evaluate(([cx, cy]) => view.stage.setView({ cx, cy, s: 80 }), at);
+  const [r, g, b] = await color(page, ...at);
+  expect(Math.max(r, g, b)).toBeLessThan(30);
+});
+
+test('links or facts that are no list cost the card nothing', async ({ page }) => {
+  const errors = await open(page);
+  await page.evaluate(async () => { await open_({ links: () => 'no list', facts: () => ({ label: 'x' }) }); view.select({ part: 'U2' }); });
+  await expect(page.locator('.bdv-card h2')).toContainText('U2');
+  expect(errors).toEqual([]);
+});
+
 test('a destroyed viewer leaves nothing behind', async ({ page }) => {
   await open(page);
   await page.evaluate(() => { view.destroy(); });

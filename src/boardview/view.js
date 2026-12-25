@@ -3,6 +3,7 @@
 // it also runs in a closed frame. What it shows is a state a page may keep in its address (state.js).
 import { createGerberRenderer } from '../gerber/index.js';
 import { draw, inTurn, layers as layerContent, renderContent } from '../view2d/content.js';
+import { boardPalette } from '../gerber/palette.js';
 import { createStage, measureText, STAGE_CSS } from '../view2d/stage.js';
 import { createCopperPainter, xrayColor } from './copper.js';
 import { button, h, icon, netText } from './dom.js';
@@ -106,7 +107,16 @@ export function createBoardView(host, options = {}) {
     const near = inView();
     return once(`n${near}|${S.net}`, () => painter.lit([S.net], { near, rect: area }));
   }
-  stage.setScene([{ layers: [{ content: nothing() }, { content: nothing() }, { content: nothing() }] }]);
+  // the bare shape in the mask's color, there at once: what is seen until a side is drawn
+  const shape = draw((g) => {
+    if (!data.outline) return;
+    g.fillStyle = `rgb(${boardPalette(colors).mask.color.map((v) => Math.round(v * 255)).join()})`;
+    g.beginPath();
+    for (const ring of [data.outline.board, ...data.outline.cutouts]) { ring.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); }
+    g.fill('evenodd');
+  }, area);
+  stage.setScene([{ layers: [{ content: shape }, { content: nothing() }, { content: nothing() }, { content: nothing() }] }]);
+  let drawnAs = '';
   function paint() {
     solidHost.hidden = S.dim !== '3d';
     stage.root.style.visibility = S.dim === '3d' ? 'hidden' : '';
@@ -114,9 +124,12 @@ export function createBoardView(host, options = {}) {
     if (kept.size > 40) kept.clear();
     stage.setFlip(S.side === 'bottom');
     board.classList.toggle('is-xray', S.look === 'xray');
-    stage.setLayer(0, 0, { content: baseContent() });
-    stage.setLayer(0, 1, { content: printContent() });
-    stage.setLayer(0, 2, { content: litContent() });
+    // another side: never the old one's picture under the new one's marks, however long the drawing takes
+    if (drawnAs !== `${S.side}${S.look}`) for (const i of [1, 2, 3]) stage.setLayer(0, i, { content: null });
+    drawnAs = `${S.side}${S.look}`;
+    stage.setLayer(0, 1, { content: baseContent() });
+    stage.setLayer(0, 2, { content: printContent() });
+    stage.setLayer(0, 3, { content: litContent() });
     marks.redraw();
   }
 

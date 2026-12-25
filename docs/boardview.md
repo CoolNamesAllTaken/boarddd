@@ -35,9 +35,11 @@ view.select({ part: 'U1', pad: 33 });                      // or { net: 'GND' },
 
 - A net lights up over the dimmed board: bright on the layers in view, fainter on the others.
 - Parts of the same kind (number or value, and package) are lit up with the chosen one.
-- Pin 1 is marked where it matters: more than two pads, or two that differ (a diode, an LED, a polarized capacitor). A
-  part's own `polar` overrides that. `pin1` absent: pad 1 (or A1). `pin1: null`: not known, and no mark.
+- Pin 1 is marked where it matters: more than two pads, or two that may differ. A two-pad part has no mark only when its
+  reference says it goes either way (R, C, L, Y, SW, ...) and its value, number, package and description name nothing with a
+  direction (tantalum, CP_..., LED, ...). A part's own `polar` overrides that. `pin1` absent: pad 1 (or A1). `pin1: null`: not known, and no mark.
 - Under 640 px of its own width (not the window's) the list goes below the board.
+- One board at a time: on a panel's files, copies that share their references are one part.
 - What the files don't have is said ("No net names in the files"), never made up.
 - Without WebGL the real faces can't be drawn; the X-ray needs only a 2D canvas and takes over.
 
@@ -47,14 +49,14 @@ All in board mm, y up, seen from the top; the bottom is not mirrored.
 
 | | |
 |---|---|
-| `boardData({ name, colors, outline, holes, top, bottom, copper, parts, ... })` | from pieces. `top`, `bottom`: faces as below. `copper`: `boarddd/copper@1` ([copper.md](copper.md)). `parts`: `{ ref, value, mpn, description, note, package, side, x, y, rotation, fitted, pin1, polar, height_mm, box }`, or a board@1's `components`. `box` is `[x0, y0, x1, y1]` about the part's origin, unturned; without it, the box round its pads. `note`: a word beside the part in the list ("by hand") |
+| `boardData({ name, colors, outline, holes, top, bottom, copper, parts, ... })` | from pieces. `top`, `bottom`: faces as below. `copper`: `boarddd/copper@1` ([copper.md](copper.md)). `parts`: `{ ref, value, mpn, description, note, package, side, x, y, rotation, fitted, pin1, polar, height_mm, box }`, or a board@1's `components`. `box` is `[x0, y0, x1, y1]` about the part's origin, unturned, as one looks at the part (a bottom part from below); without it, the box round its pads. `note`: a word beside the part in the list ("by hand") |
 | `readBoardZip(bytes)` | from the zip a server writes: `board.json` (`name`, `outline`, `holes`, `thickness_mm`, `colors`, `missing`), `top\|bottom/{copper,mask,silk,paste}.gbr`, `nets.json` (copper@1), `parts.json`. Other files are left alone |
 | `models` in `boardData()`, or `board.glb` in the zip | the design tool's 3D model, for the 3D view |
 | `boardFromGerbers([{ name, text }], { parts, colors, size })` | from fab files. Names of nets and parts come from the Gerbers' X2 attributes |
 | `boardModel(data)` | the index the viewer works on: `part`, `pads`, `net`, `goesTo(net)`, `same(ref)`, `copperAt`, `partAt`, `search` |
 
 A drawing sheet plotted on the outline layer is not taken for the board: the job file's size decides, or `size`, or else the
-smallest outline that holds the holes.
+smallest outline that holds the holes and pads. For a panel with nothing on its rails, give the size.
 
 ## The picture of a face, for other pages
 
@@ -94,6 +96,7 @@ const view = createBoardView(host, {
   its parts stay solid, the others turn to glass.
 - In the X-ray every layer is a sheet; `apart` (0 to 1) takes them apart, with the vias between them. A press goes through to
   the first trace or pad on the line of sight.
+- A model is read alone: one that names buffers or pictures elsewhere is refused, nothing is fetched for it.
 - A Draco-compressed model needs three's decoder: `{ glb, dracoLoader }`.
 
 For a page that shows one part in three.js: `createFaceSheet(under, { picture })` lays the board's real face under it, in the

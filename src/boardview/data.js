@@ -25,13 +25,17 @@ function boxOf(points) {
   return x1 >= x0 ? { minX: x0, maxX: x1, minY: y0, maxY: y1 } : null;
 }
 
-/** A part's own box ([x0, y0, x1, y1], unturned, about its origin) as its four corners on the board. */
+/**
+ * A part's own box ([x0, y0, x1, y1] as one looks at the part, unturned, about its origin) as its four corners on the board, seen from the
+ * top: a part on the bottom is turned over (y the other way) before it is turned.
+ */
 export function partCorners(part) {
   const box = part.box;
   if (!box) return null;
   const a = ((part.rotation || 0) * Math.PI) / 180;
   const [c, s] = [Math.cos(a), Math.sin(a)];
-  return [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]].map(([x, y]) => [part.x + x * c - y * s, part.y + x * s + y * c]);
+  const over = part.side === 'bottom' ? -1 : 1;
+  return [[box[0], over * box[1]], [box[2], over * box[1]], [box[2], over * box[3]], [box[0], over * box[3]]].map(([x, y]) => [part.x + x * c - y * s, part.y + x * s + y * c]);
 }
 
 function onePart(p) {
@@ -115,7 +119,7 @@ function partsFromPads(copper) {
     const x = (b.minX + b.maxX) / 2;
     const y = (b.minY + b.maxY) / 2;
     const low = pads.every((p) => p.layers.length === 1 && p.layers[0] === outer) && copper.layers.length > 1;
-    return { ...onePart({ ref, side: low ? 'bottom' : 'top', x, y }), box: [b.minX - x, b.minY - y, b.maxX - x, b.maxY - y] };
+    return { ...onePart({ ref, side: low ? 'bottom' : 'top', x, y }), box: [b.minX - x, b.minY - y, b.maxX - x, b.maxY - y] }; // about its middle: the same turned over
   });
 }
 
@@ -154,9 +158,9 @@ export function boardFromGerbers(files, { name = '', colors = {}, parts = null, 
   const holes = grouped.drills.flatMap((d) => parseExcellon(d.source, { plated: d.plated ?? !/NPTH/i.test(d.name) }).map((h) => ({
     x: h.x, y: h.y, d: h.diameter, plated: h.plated, filled: false, ...(h.x2 == null ? {} : { x2: h.x2, y2: h.y2 }),
   })));
-  const around = holes.map((h) => [h.x, h.y]);
+  const copper = grouped.top.copper || grouped.bottom.copper ? copperFromGerbers(files.map((f) => ({ name: f.name, text: f.text }))) : null;
+  const around = [...holes.map((h) => [h.x, h.y]), ...(copper?.pads ?? []).map((p) => p.at)]; // what lies on the board tells it from a drawing sheet
   const shape = grouped.outline && boardOutline(profileOnly(grouped.outline.source), { around, ...(size ? { width: size[0], height: size[1] } : {}) });
   const face = (side) => ({ layers: Object.fromEntries(PAINTED.map((key) => [key, grouped[side][key]?.source ?? null])) });
-  const copper = grouped.top.copper || grouped.bottom.copper ? copperFromGerbers(files.map((f) => ({ name: f.name, text: f.text }))) : null;
   return boardData({ name, colors, thickness_mm, outline: shape && { board: shape.outer, cutouts: shape.holes }, holes, top: face('top'), bottom: face('bottom'), copper, parts });
 }

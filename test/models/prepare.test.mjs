@@ -102,3 +102,26 @@ test('a flat model: the parts beside the board in one group, every vertex in the
   assert.ok(Math.hypot(c.x - 125, c.y - 70) < 1e-6, `U1 at ${c.x}, ${c.y}`);
   assert.ok(Math.abs(s.comps.get('U1').box.min.z - 1.6) < 1e-6, 'on the board');
 });
+
+test('a model that names a file outside itself is refused, and nothing is fetched', async () => {
+  const glb = (extra) => {
+    const json = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 1] }], bufferViews: [{ buffer: 0, byteLength: 36 }], ...extra };
+    let text = Buffer.from(JSON.stringify(json));
+    text = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
+    const head = Buffer.alloc(20);
+    head.write('glTF', 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(20 + text.length, 8); head.writeUInt32LE(text.length, 12); head.writeUInt32LE(0x4e4f534a, 16);
+    return new Uint8Array(Buffer.concat([head, text]));
+  };
+  const asked = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => { asked.push(String(url?.url ?? url)); return real(url); };
+  try {
+    for (const uri of ['https://elsewhere.example/a.bin', '/orders/1/', 'a.bin', '//elsewhere.example/a']) {
+      await assert.rejects(loadGLB(glb({ buffers: [{ byteLength: 36, uri }] })), /outside itself|Failed to load buffer/, uri);
+    }
+    assert.deepEqual(asked.filter((url) => !/^(data|blob):/.test(url)), []);
+    const inside = `data:application/octet-stream;base64,${Buffer.alloc(36).toString('base64')}`;
+    assert.ok((await loadGLB(glb({ buffers: [{ byteLength: 36, uri: inside }] }))).scene, 'a buffer inside the file is read');
+  } finally { globalThis.fetch = real; }
+});

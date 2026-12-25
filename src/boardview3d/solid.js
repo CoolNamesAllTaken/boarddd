@@ -46,7 +46,9 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
   let destroyed = false;
   let state = null;
 
-  const viewer = createViewer(host, { theme, focusOnPick: false, onPick: (hit) => onPick(pickedAt(hit)) });
+  let pressed = null; // where on the page: a press through a hole hits nothing
+  host.addEventListener('pointerup', (e) => { pressed = [e.clientX, e.clientY]; }, true);
+  const viewer = createViewer(host, { theme, focusOnPick: false, onPick: (hit) => onPick(hit ? pickedAt(hit) : intoHole()) });
   const anisotropy = Math.min(8, viewer.renderer.capabilities.getMaxAnisotropy());
 
   // --- the board: a solid with punched holes, its faces from the same picture as everywhere
@@ -205,7 +207,7 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
       if (destroyed) return;
       copper[i].material.needsUpdate = true;
     }
-  })());
+  })().catch((error) => { copperReady = null; onProblem('The copper can’t be drawn here', error); })); // asked for again: tried again
   let netShown = null;
   let netTurn = 0;
   async function paintNet(name) {
@@ -313,9 +315,22 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
     sides.bottom.visible = state.show.parts !== false;
   }
 
+  /** A press that went through the board: into a pad's hole it means the pad. */
+  function intoHole() {
+    if (!pressed || state.look === 'xray') return null;
+    const { camera, canvas } = viewer;
+    const r = canvas.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(((pressed[0] - r.left) / r.width) * 2 - 1, 1 - ((pressed[1] - r.top) / r.height) * 2), camera);
+    const side = camera.position.z > thickness / 2 ? 'top' : 'bottom';
+    const { origin, direction } = ray.ray;
+    const t = ((side === 'top' ? thickness : 0) - origin.z) / (direction.z || 1e-9);
+    const [x, y] = [origin.x + t * direction.x, origin.y + t * direction.y];
+    return t > 0 && model.outer[side] && model.copperAt(x, y, [model.outer[side]])?.kind === 'pad' ? { x, y, side } : null;
+  }
+
   /** What was pressed: a part's body, a point of a face, or in the X-ray the first copper along the line of sight. */
   function pickedAt(hit) {
-    if (!hit) return null;
     if (state.look === 'xray') {
       const eye = viewer.camera.position;
       const [px, py, pz] = hit.point;
@@ -363,7 +378,7 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
       dress();
       if (!was || was.part !== next.part || was.same !== next.same) layPlates();
       arrange();
-      const work = [parts, paintNet(next.net)];
+      const work = [parts, paintNet(next.net).catch((error) => { netShown = null; onProblem('The net can’t be drawn here', error); })];
       if (next.look === 'xray') work.push(paintCopper()); else work.push(paintFaces(next.show));
       await Promise.all(work);
       arrange();

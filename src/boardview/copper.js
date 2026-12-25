@@ -2,7 +2,7 @@
 // through the other, its areas thin so that the tracks of every layer show) and a net lit up over a dimmed board.
 import { signedArea } from '../copper/geometry.js';
 import { trackPath } from '../impedance/ui/pick.js';
-import { draw } from '../view2d/content.js';
+import { draw, holesPath } from '../view2d/content.js';
 
 /** X-ray colors from the top copper to the bottom one: top red, bottom blue, the inner ones in between. */
 export const XRAY_COLORS = Object.freeze({ top: '#e8604a', bottom: '#5b8def', inner: Object.freeze(['#45b36b', '#e0b03a', '#b06ad8', '#39b8b2', '#d9822b', '#9aa83a']) });
@@ -142,12 +142,7 @@ export function createCopperPainter(model) {
         }
         drills(g, copper.vias ?? [], '#05070a');
         g.fillStyle = '#05070a';
-        for (const h of model.data.holes) {
-          if (h.filled || !(h.d > 0) || h.x2 != null) continue;
-          g.beginPath();
-          g.arc(h.x, h.y, h.d / 2, 0, 2 * Math.PI);
-          g.fill();
-        }
+        g.fill(holesPath(model.data.holes)); // slots too
       }, rect);
     },
     /** One layer alone on nothing (a sheet in 3D): its areas thin, its tracks and pads solid. */

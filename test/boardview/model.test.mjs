@@ -87,6 +87,33 @@ test('pin 1: the point given, else pad 1; its corner turned over on the bottom; 
   assert.equal(given.part('U9').pin1, null, 'null: whoever wrote the list looked and could not tell');
 });
 
+test('two pads: marked unless the reference says it goes either way and no word speaks against it', () => {
+  const polar = (ref, more = {}, numbers = ['1', '2']) => boardModel(boardData({ parts: [{ ref, x: 0, y: 0, ...more }], copper: { layers: ['F.Cu'], pads: numbers.map((n, i) => pad(ref, n, 'X', i * 2, 0)) } })).part(ref).polar;
+  for (const [ref, more] of [['C1', { footprint: 'Capacitor_Tantalum_SMD:CP_EIA-3216-18_Kemet-A' }], ['C1', { footprint: 'CP_Elec_6.3x7.7' }], ['C1', { value: '100uF tantalum' }],
+    ['C1', { description: 'Polarized capacitor' }], ['C1', { description: 'Supercap 5.5 V' }], ['L1', { footprint: 'LED_0603_1608Metric' }], ['D1'], ['VD1'], ['DS1'], ['ESD1'], ['Z1'], ['PD1'], ['LED3'], ['BT1'], ['J2'], ['BZ1'], ['U7']]) {
+    assert.equal(polar(ref, more), true, `${ref} ${JSON.stringify(more ?? '')}`);
+  }
+  for (const [ref, more] of [['R1', { value: '10k' }], ['C1', { value: '100nF', footprint: 'C_0402_1005Metric' }], ['C1', { description: 'non-polarized capacitor' }], ['L1'], ['FB2'], ['Y1'], ['SW1'], ['TP3'], ['TH1'], ['JP1']]) {
+    assert.equal(polar(ref, more), false, `${ref} ${JSON.stringify(more ?? '')}`);
+  }
+  assert.equal(polar('R1', {}, ['A', 'K']), true, 'its pads say it');
+  assert.equal(polar('D1', { polar: false }), false, 'the list knows better');
+  assert.equal(polar('R1', {}, ['1', '1']), false, 'one pad in two pieces');
+});
+
+test('a name made to keep a pattern busy is read in no time', () => {
+  const t = performance.now();
+  for (const name of [`unconnected-(${'-Pad'.repeat(100_000)}`, `unconnected-(${'-Pad'.repeat(100_000)}x)y`, `Net-(${'-Pad'.repeat(100_000)}`, '/'.repeat(200_000), '~{'.repeat(200_000), '{slash'.repeat(100_000)]) netParts(netLabel(name));
+  assert.ok(performance.now() - t < 1000);
+});
+
+test('the box of a part on the bottom is turned over, then turned', () => {
+  const of = (side) => boardModel(boardData({ parts: [{ ref: 'J1', side, x: 10, y: 10, rotation: 90, box: [-1, -2, 1, 6] }] })).part('J1').bounds;
+  const near = (b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, Math.round(v * 1e6) / 1e6]));
+  assert.deepEqual(near(of('top')), { minX: 4, maxX: 12, minY: 9, maxY: 11 });
+  assert.deepEqual(near(of('bottom')), { minX: 8, maxX: 16, minY: 9, maxY: 11 });
+});
+
 test('a number that is there twice is its largest pad', () => {
   assert.deepEqual(small.pad('U1', 2).at, [7, 7]);
   assert.equal(small.pad('U1', '3'), null);

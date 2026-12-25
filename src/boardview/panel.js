@@ -11,6 +11,9 @@ export function layerName(layers, layer) {
   return /^In\d+\.Cu$/.test(layer) ? `Inner ${layer.slice(2, -3)}` : layer;
 }
 
+/** What a page's function gave, if it is the list it should be: a card is worth more than its extras. */
+const asList = (given) => (Array.isArray(given) ? given.filter((one) => one && typeof one === 'object') : []);
+
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
@@ -114,7 +117,7 @@ export function createPanel(host, model, act, { links = null, facts = null } = {
     button({ class: 'bdv-mini', title: 'Zoom to it ( Z )', on: { click: act.zoom } }, icon('zoom')),
     button({ class: 'bdv-mini', title: 'Close ( Esc )', on: { click: act.clear } }, icon('close')));
   const extra = (item) => {
-    const list = links?.(item) ?? [];
+    const list = asList(links?.(item));
     return list.length ? chips(list.map((l) => (l.href
       ? h('a', { class: 'bdv-chip', href: l.href, target: '_blank', rel: 'noopener', title: l.title }, l.label, icon('link'))
       : button({ class: 'bdv-chip', title: l.title, on: { click: () => act.follow({ ...l, item }) } }, l.label)))) : null;
@@ -122,7 +125,7 @@ export function createPanel(host, model, act, { links = null, facts = null } = {
 
   /** Label and text in two columns: [label, text, title?]; a line without text is left out. */
   const table = (rows) => (rows.length ? h('dl', { class: 'bdv-facts' }, rows.flatMap(([k, v, title]) => [h('dt', { text: k }), h('dd', { text: v, title })])) : null);
-  const added = (item) => (facts?.(item) ?? []).filter((f) => f?.text).map((f) => [f.label, f.text, f.title]);
+  const added = (item) => asList(facts?.(item)).filter((f) => f?.text).map((f) => [f.label, f.text, f.title]);
 
   function partCard(p) {
     const same = model.same(p.ref);

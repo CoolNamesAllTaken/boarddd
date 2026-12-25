@@ -1,11 +1,12 @@
 // GLB / glTF loading (kicad-cli pcb export glb, or any glTF). Ported from kipr
 // web/project/pcba3d/scene.js (parseGlb) and assets.js.
 
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { sealedLoader } from './sealed.js';
 
 /**
  * Load a GLB. source: URL string | ArrayBuffer | Uint8Array.
  * Resolves to {scene, gltf, meshName(object) -> the glTF mesh name of a loaded object or ''}.
+ * Only what is in the file is read: one that names a buffer or picture elsewhere is an error (a `loader` of your own decides itself).
  * KiCad 10 leaves board body nodes unnamed and puts the kind in the mesh name, which three only
  * exposes through the parser's associations: prepareModel takes meshName for that.
  */
@@ -18,7 +19,7 @@ export async function loadGLB(source, { signal, loader = null } = {}) {
     buffer = await res.arrayBuffer();
   }
   const gltf = await new Promise((resolve, reject) => {
-    (loader || new GLTFLoader()).parse(buffer, '', resolve, (e) => reject(e instanceof Error ? e : new Error(String(e?.message || e))));
+    (loader || sealedLoader()).parse(buffer, '', resolve, (e) => reject(e instanceof Error ? e : new Error(String(e?.message || e))));
   });
   const parser = gltf.parser;
   const meshName = (obj) => {
