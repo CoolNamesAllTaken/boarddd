@@ -15,9 +15,9 @@ const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * The panel in `host`. `act`: { select({ part, pad, net }), zoom(), clear(), hover(part), follow(link) }; `links(item)`: what
- * a page adds to a card, [{ label, title, href }].
+ * a page adds to a card, [{ label, title, href }]; `facts(item)`: lines it adds to one, [{ label, text, title }].
  */
-export function createPanel(host, model, act, { links = null } = {}) {
+export function createPanel(host, model, act, { links = null, facts = null } = {}) {
   let tab = 'parts';
   let query = '';
   let chosen = { part: null, pad: null, net: null };
@@ -120,13 +120,18 @@ export function createPanel(host, model, act, { links = null } = {}) {
       : button({ class: 'bdv-chip', title: l.title, on: { click: () => act.follow({ ...l, item }) } }, l.label)))) : null;
   };
 
+  /** Label and text in two columns: [label, text, title?]; a line without text is left out. */
+  const table = (rows) => (rows.length ? h('dl', { class: 'bdv-facts' }, rows.flatMap(([k, v, title]) => [h('dt', { text: k }), h('dd', { text: v, title })])) : null);
+  const added = (item) => (facts?.(item) ?? []).filter((f) => f?.text).map((f) => [f.label, f.text, f.title]);
+
   function partCard(p) {
     const same = model.same(p.ref);
     const rows = new Map(); // a number that is there several times on one net (a thermal pad's vias) is one row
     for (const pad of model.pads(p.ref)) rows.set(`${pad.number}|${pad.net}`, pad);
     const pads = [...rows.values()];
     const mirrored = p.side === 'bottom';
-    const facts = [
+    const item = { part: p.ref, mpn: p.mpn, value: p.value };
+    const own = [
       ['Number', p.mpn], ['Package', p.package],
       ['Side', `${mirrored ? 'Bottom' : 'Top'}${p.rotation == null ? '' : `, ${+p.rotation.toFixed(1)}°`}`],
       ['Pin 1', p.polar ? model.pin1Corner(p.ref, { flip: mirrored }) || (p.pin1 ? 'in the middle' : 'not known') : ''],
@@ -137,8 +142,8 @@ export function createPanel(host, model, act, { links = null } = {}) {
     return [
       head(p.ref, p.value),
       p.description ? h('p', { text: p.description }) : null,
-      h('dl', { class: 'bdv-facts' }, facts.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })])),
-      extra({ part: p.ref, mpn: p.mpn, value: p.value }),
+      table([...own, ...added(item)]),
+      extra(item),
       net && model.net(net) ? [h('h3', {}, ...netText(net), ' goes to'), chips(folded(goesTo(net, p), 12))] : null,
       same.length > 1 ? [h('h3', { text: `${same.length} of the same` }), chips(folded(same.map((q) => button({ class: 'bdv-chip', 'aria-current': q === p ? 'true' : null, on: { click: () => act.select({ part: q.ref }), ...hover(q) } }, q.ref)), 12))] : null,
       pads.length ? [h('h3', { text: 'Pads and nets' }), h('ul', { class: 'bdv-pads' }, pads.map((pad) => h('li', {}, button({
@@ -147,9 +152,9 @@ export function createPanel(host, model, act, { links = null } = {}) {
     ];
   }
   function netCard(n) {
-    const facts = [count(n.padCount, 'pad'), n.vias.length && count(n.vias.length, 'via'), n.length > 0.05 && `${n.length.toFixed(1)} mm of trace`, model.layers.filter((l) => n.layers.has(l)).map((l) => layerName(model.layers, l)).join(', ')].filter(Boolean);
+    const words = [count(n.padCount, 'pad'), n.vias.length && count(n.vias.length, 'via'), n.length > 0.05 && `${n.length.toFixed(1)} mm of trace`, model.layers.filter((l) => n.layers.has(l)).map((l) => layerName(model.layers, l)).join(', ')].filter(Boolean);
     const to = goesTo(n.name);
-    return [head(h('span', {}, netText(n.name))), h('p', { text: facts.join(' · ') }), extra({ net: n.name }), to.length ? [h('h3', { text: 'Goes to' }), chips(folded(to))] : null];
+    return [head(h('span', {}, netText(n.name))), h('p', { text: words.join(' · ') }), table(added({ net: n.name })), extra({ net: n.name }), to.length ? [h('h3', { text: 'Goes to' }), chips(folded(to))] : null];
   }
 
   // --- keys in the list: up and down between rows, left and right among a row's parts
@@ -193,6 +198,8 @@ export function createPanel(host, model, act, { links = null } = {}) {
       const row = card.querySelector('.bdv-pads [aria-current]');
       if (row) { const [a, b] = [row.getBoundingClientRect(), card.getBoundingClientRect()]; if (a.bottom > b.bottom) card.scrollTop += a.top - b.top - b.height / 2; }
     },
+    /** The card again, with what `links` and `facts` say now. */
+    refresh() { const at = card.scrollTop; this.set(chosen, { fromList: true }); card.scrollTop = at; },
     focusSearch() { input.focus(); input.select(); },
   };
 }

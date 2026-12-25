@@ -214,6 +214,18 @@ test('names from a file are text, never markup; a card may carry links', async (
     await window.open_({ data: d, links: (item) => (item.part ? [{ id: 'record', label: 'Part' }, { label: 'Sheet', href: '/x.pdf' }] : null) });
     view.select({ part: evil, pad: '1' });
   });
+  // facts a page adds: text too, an empty one left out, asked again on refresh()
+  await page.evaluate(async () => {
+    const d = view.model.data;
+    let where = '';
+    await window.open_({ data: d, facts: (item) => (item.part ? [{ label: 'Place', text: where, title: 'In stock' }, { label: 'Placed', text: '<b>by hand</b>' }] : null), links: (item) => (item.part ? [{ id: 'record', label: 'Part' }, { label: 'Sheet', href: '/x.pdf' }] : null) });
+    view.select({ part: d.parts[0].ref, pad: '1' });
+    window.place = (text) => { where = text; view.refresh(); };
+  });
+  await expect(page.locator('.bdv-facts')).toContainText('<b>by hand</b>');
+  await expect(page.locator('.bdv-facts dt', { hasText: /^Place$/ })).toHaveCount(0);
+  await page.evaluate(() => place('Shelf A › Box 3'));
+  await expect(page.locator('.bdv-facts dd', { hasText: 'Shelf A › Box 3' })).toHaveAttribute('title', 'In stock');
   await expect(page.locator('.bdv-card h2')).toContainText('<img');
   expect(await page.locator('.bdv img').count()).toBe(0);
   expect(await page.evaluate(() => window.hacked)).toBeUndefined();

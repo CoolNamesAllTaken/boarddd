@@ -168,6 +168,7 @@ export declare function parseBoardState(params: URLSearchParams | Record<string,
 // --- view.js, style.js: the viewer
 export type CardItem = { part?: string; mpn?: string; value?: string; net?: string };
 export type CardLink = { id?: string; label: string; title?: string; href?: string };
+export type CardFact = { label: string; text: string; title?: string };
 export type BoardViewOptions = {
   data: BoardData;
   renderer?: RendererSource;
@@ -182,6 +183,8 @@ export type BoardViewOptions = {
   /** The 3D model (default data.models); a function is called when the 3D is first opened. */
   models?: BoardModelsSource;
   links?: ((item: CardItem) => CardLink[] | null | undefined) | null;
+  /** Lines added to a card; one without text is left out. */
+  facts?: ((item: CardItem) => CardFact[] | null | undefined) | null;
   injectCss?: boolean;
 };
 /** What boardview3d's createSolidView is handed, and what it gives back. */
@@ -230,6 +233,8 @@ export type BoardView = {
   select(item: BoardChoice | null): boolean;
   getState(): BoardViewState;
   setState(state?: BoardViewState): void;
+  /** Asks `links` and `facts` again for the card on show. */
+  refresh(): void;
   link(): BoardLink;
   zoomTo(): void;
   fit(): void;

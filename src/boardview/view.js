@@ -27,6 +27,7 @@ const nothing = () => draw(() => {});
  *   list       false: without the lists at first
  *   links      (item) => [{ label, title?, href? }] on a part's ({ part, mpn, value }) or a net's ({ net }) card; one without
  *              href raises 'follow'
+ *   facts      (item) => [{ label, text, title? }]: lines a page adds to the same cards (where a part lies, who places it)
  *   solid      the 3D half: boardview3d's createSolidView, or a function that loads it first:
  *              async (...a) => (await import('boarddd/boardview3d')).createSolidView(...a). Without it there is no 3D
  *   models     for the 3D: { glb, dracoLoader? } or a function that returns it (called when the 3D is first opened)
@@ -35,7 +36,7 @@ const nothing = () => draw(() => {});
  * 'error' { error }.
  */
 export function createBoardView(host, options = {}) {
-  const { data, palette = {}, rendererOptions = {}, links = null, injectCss = true, theme = null, solid: makeSolid = null } = options;
+  const { data, palette = {}, rendererOptions = {}, links = null, facts = null, injectCss = true, theme = null, solid: makeSolid = null } = options;
   const models = options.models ?? data.models ?? null;
   if (!data?.bounds) throw new TypeError('createBoardView needs data: boardData() or readBoardZip()');
   const model = boardModel(data);
@@ -270,7 +271,7 @@ export function createBoardView(host, options = {}) {
     clear: () => select(null),
     hover: (part) => { S.hot = part; marks.redraw(); },
     follow: (link) => emit('follow', link),
-  }, { links });
+  }, { links, facts });
 
   /** Chooses { part, pad, net } (names; a pad brings its net) or null. Returns whether the board has it. */
   function select(what, { fromList = false, quiet = false } = {}) {
@@ -448,6 +449,8 @@ export function createBoardView(host, options = {}) {
     root, stage, model,
     select: (item) => { const ok = select(item, { quiet: true }); if (ok && item) reveal(); return ok; },
     getState, setState,
+    /** Asks `links` and `facts` again for the card on show: what a page knows about a part has changed. */
+    refresh: () => panel.refresh(),
     /** The state as a link's parameters: { part: 'U1', side: 'bottom', ... }. */
     link: () => formatBoardState(getState()),
     zoomTo, fit,
