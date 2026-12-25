@@ -34,6 +34,8 @@ const HOLE = /^(?:X([-+]?[\d.]+))?(?:Y([-+]?[\d.]+))?(?:G85(?:X([-+]?[\d.]+))?(?
 // Rout mode: G00 positions, G01 cuts, G02/G03 cut an arc (taken as its chord).
 const ROUT = /^G0([0-3])(?:X([-+]?[\d.]+))?(?:Y([-+]?[\d.]+))?/i;
 const UNITS = /^(METRIC|INCH)(?:,(LZ|TZ))?(?:,(0+)\.(0+))?/i;
+// Altium's: `;FILE_FORMAT=2:5`, the digits before and after the point.
+const FILE_FORMAT = /FILE_FORMAT\s*=\s*(\d)\s*:\s*(\d)/i;
 const KICAD_FORMAT = /FORMAT=\{(\d+):(\d+)\/\s*\w+\s*\/\s*(metric|inch)\s*\/\s*([^}]*)\}/i;
 
 // What a hit or a rout move looks like in the body, for dropping a tool's hits.
@@ -113,7 +115,8 @@ export function withoutEmptyTools(text) {
  *
  * Handles what EDA tools emit in practice: METRIC/INCH headers, decimal
  * coordinates, implied-decimal coordinates with LZ/TZ and an explicit or
- * default (3.3 metric, 2.4 inch) format, KiCad's plating comments, G85 slots
+ * default (3.3 metric, 2.4 inch) format, Altium's `;FILE_FORMAT=2:5`, coordinates
+ * left out because they did not change, KiCad's plating comments, G85 slots
  * and rout-mode slots (G00 / M15 / G01 / M16). Not a general Excellon reader:
  * no repeat codes, no tool compensation. Coordinates come out in millimeters.
  *
@@ -139,7 +142,8 @@ export function parseExcellon(text, options = {}) {
   let current = null;
   let inBody = false;
   let routDown = false;
-  let at = null; // last position, for modal coordinates and rout cuts
+  let at = null; // where a rout cut starts
+  let held = [null, null]; // the last position given: a coordinate a line leaves out is this one's
   const holes = [];
 
   const scale = () => (metric ? 1 : 25.4);
@@ -190,6 +194,11 @@ export function parseExcellon(text, options = {}) {
       if (found) {
         pendingPlated = found[1].trim().toLowerCase() !== "nonplated";
         pendingVia = /ViaDrill/i.test(line);
+      }
+      const digits = FILE_FORMAT.exec(line);
+      if (digits) {
+        integerDigits = Number(digits[1]);
+        decimalDigits = Number(digits[2]);
       }
       const format = KICAD_FORMAT.exec(line);
       if (format) {
@@ -268,26 +277,26 @@ export function parseExcellon(text, options = {}) {
 
     const motion = ROUT.exec(line);
     if (motion) {
-      const x = coordinate(motion[2]) ?? at?.[0] ?? null;
-      const y = coordinate(motion[3]) ?? at?.[1] ?? null;
+      const x = coordinate(motion[2]) ?? held[0];
+      const y = coordinate(motion[3]) ?? held[1];
       if (x == null || y == null) continue;
       if (routDown && at && (x !== at[0] || y !== at[1])) {
         add(at[0], at[1], x, y);
       }
-      at = [x, y];
+      at = held = [x, y];
       continue;
     }
 
     const hit = HOLE.exec(line);
-    if (hit && current != null && (hit[1] != null || hit[2] != null)) {
-      const x = coordinate(hit[1]) ?? at?.[0] ?? null;
-      const y = coordinate(hit[2]) ?? at?.[1] ?? null;
+    if (hit && (hit[1] != null || hit[2] != null)) {
+      const x = coordinate(hit[1]) ?? held[0];
+      const y = coordinate(hit[2]) ?? held[1];
       if (x == null || y == null) continue;
       const slotted = hit[3] != null || hit[4] != null;
       const x2 = slotted ? coordinate(hit[3]) ?? x : null;
       const y2 = slotted ? coordinate(hit[4]) ?? y : null;
-      at = slotted ? [x2, y2] : [x, y];
-      add(x, y, x2, y2);
+      at = held = slotted ? [x2, y2] : [x, y];
+      if (current != null) add(x, y, x2, y2);
     }
   }
   if (skipped && typeof options.onWarning === "function") {

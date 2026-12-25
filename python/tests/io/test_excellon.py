@@ -28,6 +28,27 @@ def _at(text: str) -> list[tuple[float, float]]:
     return [(round(h.x, 4), round(h.y, 4)) for h in excellon.parse(text)]
 
 
+# ─── A coordinate left out ───────────────────────────────────────────────────
+
+#: Altium writes a coordinate only when it changes, over a slot and a tool change too. The same file and the same
+#: holes stand in test/gerber/drill-held-coordinates.test.mjs.
+HELD = "M48\n;FILE_FORMAT=2:5\nMETRIC,LZ\n;TYPE=PLATED\nT1F00S00C0.300\nT2F00S00C1.000\n%\nT01\nX01Y02\nX03\nY04\nT02\nX05\nY06G85X07\nY08\nG00X01\nM15\nG01Y09\nM16\nG05\nX02\nM30\n"
+HELD_HOLES = [
+    (1, 2, None, None, 0.3), (3, 2, None, None, 0.3), (3, 4, None, None, 0.3), (5, 4, None, None, 1.0),
+    (5, 6, 7, 6, 1.0), (7, 8, None, None, 1.0), (1, 8, 1, 9, 1.0), (2, 9, None, None, 1.0),
+]
+
+
+def test_a_coordinate_left_out_is_the_last_one():
+    """1,171 of a board's 2,084 holes were missing without a word."""
+    rounded = lambda v: None if v is None else round(v, 6)
+    assert [(rounded(h.x), rounded(h.y), rounded(h.x2), rounded(h.y2), h.diameter) for h in excellon.parse(HELD)] == HELD_HOLES
+
+
+def test_a_coordinate_nobody_gave_yet_is_no_hole():
+    assert _at("M48\nMETRIC\nT1C0.3\n%\nT1\nX5.0\nX1.0Y2.0\nX5.0 what\nX3.0\nM30\n") == [(1, 2), (3, 2)]
+
+
 # ─── Real exports ────────────────────────────────────────────────────────────
 
 
