@@ -399,13 +399,20 @@ test('in a closed frame: no network, no origin, the board handed in as bytes', a
   await shot(page, 'boardview-frame');
   await frame.getByRole('button', { name: 'Part', exact: true }).click();
   // a hand in the frame is heard of, at most once a second; after a press the page may have the focus back, not while somebody types
-  const count = (type) => page.evaluate((t) => window.said.filter((x) => x.type === t).length, type);
+  // (messages come one after another: once a mark sent last is here, so is all the frame said before)
+  let marks = 0;
+  const count = async (type) => {
+    marks += 1;
+    await frame.locator('body').evaluate((_, n) => parent.postMessage({ boardview: 1, type: `mark${n}` }, '*'), marks);
+    await page.waitForFunction((n) => window.said.some((x) => x.type === `mark${n}`), marks);
+    return page.evaluate((t) => window.said.filter((x) => x.type === t).length, type);
+  };
   expect(await count('hand')).toBe(1);
-  await expect.poll(() => count('free')).toBeGreaterThan(0);
+  expect(await count('free')).toBeGreaterThan(0);
   const forget = () => page.evaluate(() => { window.said = window.said.filter((x) => x.type !== 'free'); });
   await forget();
   await frame.locator('.bdv-board').click({ button: 'right' }); // no click event comes of it
-  await expect.poll(() => count('free')).toBeGreaterThan(0);
+  expect(await count('free')).toBeGreaterThan(0);
   await page.waitForTimeout(1100);
   await forget();
   const hands = await count('hand');
