@@ -84,12 +84,14 @@ function inRing(ring, x, y) {
 const EITHER_WAY = /^(R|RN|RT|NTC|PTC|TH|L|FB|FL|F|C|Y|X|XTAL|SW|S|JP|SB|SJ|NT|TP|H|MH|MP|E|AE|ANT)$/i;
 /** Words for a part with a plus or a cathode, in its value, number, package or description ("CP_EIA-3216", "LED_0603"). */
 const HAS_A_DIRECTION = /\b(diode|led|photodiode|zener|schottky|tvs|rectifier|cp|cpol|tant|tantalum|elec|electrolytic|aluminum|aluminium|polymer|polari[sz]ed|supercap|supercapacitor|edlc|battery|coin cell)\b/i;
+/** What says that a capacitor goes either way: its dielectric or a chip size (or KiCad's package names, C_... beside CP_...). */
+const CERAMIC = /\b(ceramic|mlcc|x[5678][rstuv]|c0g|cog|np0|npo|y5v|z5u|u2j|film)\b|(^|[^0-9])(008004|01005|0201|0402|0603|0805|1206|1210|1808|1812|1825|2220|2225)([^0-9]|$)/i;
 const NO_DIRECTION = /\b(non|not|un) ?polari[sz]ed\b|\bnonpolari[sz]ed\b/i;
 
 /**
  * Whether a part may be put in the wrong way round: more than two pads, or two that may differ. A mark too many costs a look, one
  * too few a board: a two-pad part counts as going either way only when its reference says what it is, and no word speaks against it.
- * A part's own `polar` comes first.
+ * A part's own `polar` comes first. null: nothing to tell by (a capacitor with no more than its value).
  */
 function isPolar(part, pads) {
   if (part.polar != null) return part.polar;
@@ -99,6 +101,8 @@ function isPolar(part, pads) {
   if ([...numbers].some((n) => /^([AK]|[+-]|anode|cathode)$/i.test(n))) return true;
   const words = `${part.value} ${part.mpn} ${part.package} ${part.description}`.slice(0, 2000).replace(/[^A-Za-z0-9]+/g, ' ');
   if (HAS_A_DIRECTION.test(words) && !NO_DIRECTION.test(words)) return true;
+  // a capacitor by any library's name: only what says ceramic or film goes either way
+  if (/^C$/i.test(prefix(part.ref)) && !NO_DIRECTION.test(words) && !CERAMIC.test(words) && !part.package.startsWith('C_')) return part.package || part.description ? true : null;
   return !EITHER_WAY.test(prefix(part.ref));
 }
 

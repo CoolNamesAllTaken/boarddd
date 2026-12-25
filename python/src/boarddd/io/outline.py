@@ -335,6 +335,25 @@ def extents(text: str) -> tuple[float, float, float, float] | None:
     return (min(xs), min(ys), max(xs), max(ys))
 
 
+def flash_points(text: str) -> list[tuple[float, float]]:
+    """Where a gerber flashes, mm: a copper layer's pads and vias, points that lie on the board (``pick_board``'s ``around``)."""
+    scale = _scale(text)
+    x = y = 0.0
+    points = []
+    for line in text.splitlines():
+        match = _OP.match(line.strip())
+        if not match:
+            continue
+        _, raw_x, raw_y, _, _, d = match.groups()
+        if raw_x is not None:
+            x = float(raw_x) * scale
+        if raw_y is not None:
+            y = float(raw_y) * scale
+        if d == "3":
+            points.append((x, y))
+    return points
+
+
 def contours(text: str) -> list[Contour]:
     """
     Every closed loop in the file, largest first.
@@ -386,14 +405,30 @@ def _holds(contour: Contour, point: tuple[float, float], slack: float = 0.0) -> 
     return False
 
 
-def _loop_around(found: list[Contour], points: list[tuple[float, float]]) -> Contour | None:
+#: A drawing sheet is at least this many times the board's area; a panel's frame around its board is not.
+_SHEET_TIMES = 3
+#: The board's pads and holes spread over at least this share of its width and height; those of a hole's own circle over none.
+_SPREAD = 0.3
+
+
+def _spread_over(contour: Contour, points: list[tuple[float, float]]) -> bool:
+    """Whether the points spread over the loop's box in both directions."""
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    return max(xs) - min(xs) >= _SPREAD * contour.width and max(ys) - min(ys) >= _SPREAD * contour.height
+
+
+def _board_on_sheet(found: list[Contour], points: list[tuple[float, float]]) -> Contour | None:
     """
-    The smallest loop that holds every point, unless it is only a frame's window: when most of the points lie in
-    smaller loops inside it, those are boards and the loop is what stands around them. None when no loop will do.
+    The board on a drawing sheet: the smallest loop that holds every point, when the largest loop can only be a sheet
+    around it. None when that is not plain (then it is the largest loop, as ever): the points don't spread over the loop (a
+    hole drawn on the outline layer), the largest is not much larger (a panel's frame), or most points lie in smaller loops
+    inside it (loose boards in a frame).
     """
-    for i in range(len(found) - 1, -1, -1):
+    for i in range(len(found) - 1, 0, -1):
         if not all(_holds(found[i], p, _EDGE_SLACK_MM) for p in points):
             continue
+        if found[0].area < _SHEET_TIMES * found[i].area or not _spread_over(found[i], points):
+            return None
         inner = [c for c in found[i + 1 :] if found[i].contains(c)]
         taken = sum(any(_holds(c, p) for c in inner) for p in points)
         return None if taken * 2 > len(points) else found[i]
@@ -410,10 +445,10 @@ def pick_board(
     The loop that is the board, given its size from the job file if we have it.
 
     With a stated size, the loop whose bounding box matches it wins -- that is what makes this
-    reliable on an export that also plotted a sheet border. Without one, ``around`` (points that
-    lie on the board: holes, pads) tells the board from the sheet: the smallest loop that holds
-    them all. Failing that, the largest loop is the best guess available, and the UI lets
-    somebody say otherwise.
+    reliable on an export that also plotted a sheet border. Without one, ``around`` (every
+    pad and hole we know: points that lie on the board) can tell the board from the sheet
+    (``_board_on_sheet``); holes alone are too few to say. Failing that, the largest loop is the
+    best guess available, and the UI lets somebody say otherwise.
     """
     if not found:
         return None
@@ -427,7 +462,7 @@ def pick_board(
         # matches the stated size closely or it is not the board.
         if error(best) <= 2.0:
             return best
-    board = _loop_around(found, around) if around and len(found) > 1 else None
+    board = _board_on_sheet(found, around) if around else None
     return board or found[0]
 
 

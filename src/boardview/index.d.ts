@@ -103,7 +103,8 @@ export declare function boardFromGerbers(
 export declare function partCorners(part: Pick<BoardPart, 'box' | 'x' | 'y' | 'rotation'>): Point[] | null;
 
 // --- model.js: parts and nets
-export type ModelPart = Omit<BoardPart, 'pin1' | 'polar'> & { pin1: Point | null; polar: boolean; bounds: Bounds | null; ring: Point[] | null };
+/** `polar`: whether it matters which way round it goes; null: nothing to tell by, no mark, but the card names pin 1. */
+export type ModelPart = Omit<BoardPart, 'pin1'> & { pin1: Point | null; bounds: Bounds | null; ring: Point[] | null };
 export type ModelNet = {
   name: string; label: string; pads: CopperPad[]; tracks: Track[]; vias: Via[]; zones: Zone[]; layers: Set<string>;
   /** Pads as a person counts them: one per part and number. */

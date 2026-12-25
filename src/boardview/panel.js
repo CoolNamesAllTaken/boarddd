@@ -137,7 +137,7 @@ export function createPanel(host, model, act, { links = null, facts = null } = {
     const own = [
       ['Number', p.mpn], ['Package', p.package],
       ['Side', `${mirrored ? 'Bottom' : 'Top'}${p.rotation == null ? '' : `, ${+p.rotation.toFixed(1)}°`}`],
-      ['Pin 1', p.polar ? model.pin1Corner(p.ref, { flip: mirrored }) || (p.pin1 ? 'in the middle' : 'not known') : ''],
+      ['Pin 1', p.polar !== false ? model.pin1Corner(p.ref, { flip: mirrored }) || (p.pin1 ? 'in the middle' : 'not known') : ''],
       ['Height', p.height_mm == null ? '' : `${+p.height_mm.toFixed(2)} mm`],
       ['Fitted', p.fitted ? '' : 'No'],
     ].filter(([, v]) => v);

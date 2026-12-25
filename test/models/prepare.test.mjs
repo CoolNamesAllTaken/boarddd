@@ -113,6 +113,7 @@ test('a model that names a file outside itself is refused, and nothing is fetche
     head.write('glTF', 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(20 + text.length, 8); head.writeUInt32LE(text.length, 12); head.writeUInt32LE(0x4e4f534a, 16);
     return new Uint8Array(Buffer.concat([head, text]));
   };
+  globalThis.ProgressEvent ??= class ProgressEvent extends Event {}; // three.js reports with it; node has none
   const asked = [];
   const real = globalThis.fetch;
   globalThis.fetch = async (url) => { asked.push(String(url?.url ?? url)); return real(url); };

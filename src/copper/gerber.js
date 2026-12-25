@@ -585,7 +585,7 @@ export function copperFromGerbers(files, { name = 'board', checkFills: check = t
   let area = null;
   if (outlineText) {
     // a drawing sheet plotted on the outline layer is told from the board by what is on the board
-    const around = [...holes.map((h) => [h.x, h.y]), ...doc.pads.map((p) => p.at)];
+    const around = doc.pads.length ? [...holes.map((h) => [h.x, h.y]), ...doc.pads.map((p) => p.at)] : [];
     const o = boardOutline(outlineText, { around });
     if (o) area = Math.abs(signedArea(o.outer)) - o.holes.reduce((s, h) => s + Math.abs(signedArea(h)), 0);
     if (area !== null && !(area > 0)) {

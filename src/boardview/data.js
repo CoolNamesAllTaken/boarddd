@@ -159,7 +159,7 @@ export function boardFromGerbers(files, { name = '', colors = {}, parts = null, 
     x: h.x, y: h.y, d: h.diameter, plated: h.plated, filled: false, ...(h.x2 == null ? {} : { x2: h.x2, y2: h.y2 }),
   })));
   const copper = grouped.top.copper || grouped.bottom.copper ? copperFromGerbers(files.map((f) => ({ name: f.name, text: f.text }))) : null;
-  const around = [...holes.map((h) => [h.x, h.y]), ...(copper?.pads ?? []).map((p) => p.at)]; // what lies on the board tells it from a drawing sheet
+  const around = copper?.pads.length ? [...holes.map((h) => [h.x, h.y]), ...copper.pads.map((p) => p.at)] : []; // what lies on the board tells it from a drawing sheet
   const shape = grouped.outline && boardOutline(profileOnly(grouped.outline.source), { around, ...(size ? { width: size[0], height: size[1] } : {}) });
   const face = (side) => ({ layers: Object.fromEntries(PAINTED.map((key) => [key, grouped[side][key]?.source ?? null])) });
   return boardData({ name, colors, thickness_mm, outline: shape && { board: shape.outer, cutouts: shape.holes }, holes, top: face('top'), bottom: face('bottom'), copper, parts });

@@ -37,7 +37,8 @@ view.select({ part: 'U1', pad: 33 });                      // or { net: 'GND' },
 - Parts of the same kind (number or value, and package) are lit up with the chosen one.
 - Pin 1 is marked where it matters: more than two pads, or two that may differ. A two-pad part has no mark only when its
   reference says it goes either way (R, C, L, Y, SW, ...) and its value, number, package and description name nothing with a
-  direction (tantalum, CP_..., LED, ...). A part's own `polar` overrides that. `pin1` absent: pad 1 (or A1). `pin1: null`: not known, and no mark.
+  direction (tantalum, CP_..., LED, ...). A capacitor needs a word for ceramic or film, or a chip size, to go unmarked; one with nothing but
+  a value has no mark, and its card says where pin 1 is. A part's own `polar` overrides that. `pin1` absent: pad 1 (or A1). `pin1: null`: not known, and no mark.
 - Under 640 px of its own width (not the window's) the list goes below the board.
 - One board at a time: on a panel's files, copies that share their references are one part.
 - What the files don't have is said ("No net names in the files"), never made up.

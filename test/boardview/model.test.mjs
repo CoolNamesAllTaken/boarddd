@@ -90,13 +90,15 @@ test('pin 1: the point given, else pad 1; its corner turned over on the bottom; 
 test('two pads: marked unless the reference says it goes either way and no word speaks against it', () => {
   const polar = (ref, more = {}, numbers = ['1', '2']) => boardModel(boardData({ parts: [{ ref, x: 0, y: 0, ...more }], copper: { layers: ['F.Cu'], pads: numbers.map((n, i) => pad(ref, n, 'X', i * 2, 0)) } })).part(ref).polar;
   for (const [ref, more] of [['C1', { footprint: 'Capacitor_Tantalum_SMD:CP_EIA-3216-18_Kemet-A' }], ['C1', { footprint: 'CP_Elec_6.3x7.7' }], ['C1', { value: '100uF tantalum' }],
-    ['C1', { description: 'Polarized capacitor' }], ['C1', { description: 'Supercap 5.5 V' }], ['L1', { footprint: 'LED_0603_1608Metric' }], ['D1'], ['VD1'], ['DS1'], ['ESD1'], ['Z1'], ['PD1'], ['LED3'], ['BT1'], ['J2'], ['BZ1'], ['U7']]) {
+    ['C1', { footprint: 'CAP-SMD_L3.2-W1.6-RD' }], ['C1', { footprint: 'CASE-A_3216' }], ['C1', { footprint: 'CAP-SMD_BD6.3-L6.6-W6.6' }], ['C1', { description: 'Capacitor 100uF 16V' }],
+    ['C1', { value: 'C', footprint: 'CASE-B_3528' }], ['C1', { description: 'Polarized capacitor' }], ['C1', { description: 'Supercap 5.5 V' }], ['L1', { footprint: 'LED_0603_1608Metric' }], ['D1'], ['VD1'], ['DS1'], ['ESD1'], ['Z1'], ['PD1'], ['LED3'], ['BT1'], ['J2'], ['BZ1'], ['U7']]) {
     assert.equal(polar(ref, more), true, `${ref} ${JSON.stringify(more ?? '')}`);
   }
-  for (const [ref, more] of [['R1', { value: '10k' }], ['C1', { value: '100nF', footprint: 'C_0402_1005Metric' }], ['C1', { description: 'non-polarized capacitor' }], ['L1'], ['FB2'], ['Y1'], ['SW1'], ['TP3'], ['TH1'], ['JP1']]) {
+  for (const [ref, more] of [['R1', { value: '10k' }], ['C1', { value: '100nF', footprint: 'C_0402_1005Metric' }], ['C1', { footprint: 'C0603' }], ['C1', { footprint: 'Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm' }], ['C1', { description: '47 pF 25V Ceramic Capacitor C0G, NP0 0201' }], ['C1', { description: 'non-polarized capacitor' }], ['L1'], ['FB2'], ['Y1'], ['SW1'], ['TP3'], ['TH1'], ['JP1']]) {
     assert.equal(polar(ref, more), false, `${ref} ${JSON.stringify(more ?? '')}`);
   }
   assert.equal(polar('R1', {}, ['A', 'K']), true, 'its pads say it');
+  assert.equal(polar('C1', { value: '100uF' }), null, 'nothing to tell by');
   assert.equal(polar('D1', { polar: false }), false, 'the list knows better');
   assert.equal(polar('R1', {}, ['1', '1']), false, 'one pad in two pieces');
 });

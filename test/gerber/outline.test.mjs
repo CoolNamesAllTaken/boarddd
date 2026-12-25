@@ -5,6 +5,7 @@ import test from "node:test";
 import {
   boardCutouts,
   boardOutline,
+  flashPoints,
   gerberExtents,
   outlineContours,
   pickBoard,
@@ -82,6 +83,25 @@ test("without a size, what lies on the board tells it from a drawing sheet", () 
   assert.equal(pickBoard(contours, { around: [] }), contours[0], "nothing on the board: the largest loop, as before");
   assert.equal(pickBoard(contours, { around: [[1, 1], [500, 500]] }), contours[0], "a point outside every loop decides nothing");
   assert.deepEqual(pickBoard(contours, { width: 296, height: 196, around: pads }).bounds.maxX, 198, "a stated size comes first");
+});
+
+test("where it is not plain that there is a sheet, it is the largest loop, as ever", () => {
+  const circle = (cx, cy, r) => Array.from({ length: 24 }, (_, i) => [cx + r * Math.cos((i * Math.PI) / 12), cy + r * Math.sin((i * Math.PI) / 12)]).map((p, i, all) => segment(p, all[(i + 1) % 24])).join("");
+  // an aluminum LED board: its one drill hole is drawn on the outline layer as well
+  const led = outlineContours(header + box(0, 0, 40, 30) + circle(20, 15, 1.6) + "M02*\n");
+  assert.equal(led.length, 2);
+  assert.equal(pickBoard(led, { around: [[20, 15]] }), led[0], "one hole");
+  assert.equal(pickBoard(led, { around: [[20, 15], [2, 2], [38, 28]] }), led[0], "and with its pads");
+  // a panel of one: rails around a board whose edge is drawn, nothing on the rails
+  const panel = outlineContours(header + box(0, 0, 30, 34) + box(5, 5, 25, 29) + "M02*\n");
+  assert.equal(pickBoard(panel, { around: [[6, 6], [24, 28], [15, 15]] }), panel[0]);
+  // pads in one corner of a loop say little about it
+  const corner = outlineContours(header + box(0, 0, 300, 200) + box(10, 10, 110, 90) + "M02*\n");
+  assert.equal(pickBoard(corner, { around: [[12, 12], [14, 13], [13, 15]] }), corner[0]);
+});
+
+test("a copper layer's flashes are its pads, the coordinates modal", () => {
+  assert.deepEqual(flashPoints(`${header}X${mm(1)}Y${mm(2)}D03*\nX${mm(3)}D03*\nX${mm(9)}Y${mm(9)}D02*\nX${mm(8)}D01*\nY${mm(4)}D03*\nM02*\n`), [[1, 2], [3, 2], [8, 4]]);
 });
 
 test("a frame's window with loose boards in it is not the board", () => {

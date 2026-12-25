@@ -157,10 +157,14 @@ def read_files(files: Mapping[str, bytes], *, name: str | None = None, conventio
     outline_at = len(warnings)
     board.drills = _drills(files, layers, warnings)
     board.components = _components(files, by_kind.get(FabFile.PLACEMENT, []), warnings)
-    # what lies on the board tells it from a drawing sheet on the outline layer when no job file has its size
-    around = [(d.x, d.y) for d in board.drills] or [(c.x, c.y) for c in board.components]
+    # Its pads and holes can tell the board from a drawing sheet on the outline layer when no job file has its size;
+    # without pads nothing does: a few holes may all lie in one cutout.
+    size = gbrjob.board_size(job_text)
+    seen = [la for la in copper if la.format == "gerber"] if not size else []
+    pads = [p for la in seen for p in outline.flash_points(_text(files[la.files[0]]))]
+    around = [*pads, *((d.x, d.y) for d in board.drills)] if pads else []
     about_outline: list[str] = []
-    board.outline = _outline(files, layers, gbrjob.board_size(job_text), around, about_outline)
+    board.outline = _outline(files, layers, size, around, about_outline)
     warnings[outline_at:outline_at] = about_outline
     _apply_bom(board.components, files, by_kind.get(FabFile.BOM, []), warnings)
     board.warnings = warnings

@@ -263,13 +263,27 @@ function holds(contour, [x, y], slack = 0) {
   return false;
 }
 
+/** A drawing sheet is at least this many times the board's area; a panel's frame around its board is not. */
+const SHEET_TIMES = 3;
+/** The board's pads and holes spread over at least this share of its width and height; those of a hole's own circle over none. */
+const SPREAD = 0.3;
+
+/** Whether `points` spread over the loop's box in both directions. */
+function spreadOver({ bounds }, points) {
+  let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const [x, y] of points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  return x1 - x0 >= SPREAD * (bounds.maxX - bounds.minX) && y1 - y0 >= SPREAD * (bounds.maxY - bounds.minY);
+}
+
 /**
- * The smallest loop that holds every point, unless it is only a frame's window: when most of the points lie in
- * smaller loops inside it, those are boards and the loop is what stands around them. null when no loop will do.
+ * The board on a drawing sheet: the smallest loop that holds every point, when the largest loop can only be a sheet around it. null
+ * when that is not plain (then it is the largest loop, as ever): the points don't spread over the loop (a hole drawn on the outline
+ * layer), the largest is not much larger (a panel's frame), or most points lie in smaller loops inside it (loose boards in a frame).
  */
-function loopAround(contours, points) {
-  for (let i = contours.length - 1; i >= 0; i -= 1) {
+function boardOnSheet(contours, points) {
+  for (let i = contours.length - 1; i > 0; i -= 1) {
     if (!points.every((point) => holds(contours[i], point, EDGE_SLACK_MM))) continue;
+    if (contours[0].area < SHEET_TIMES * contours[i].area || !spreadOver(contours[i], points)) return null;
     const inner = contours.slice(i + 1).filter((other) => contains(contours[i], other));
     const taken = points.filter((point) => inner.some((other) => holds(other, point))).length;
     return taken * 2 > points.length ? null : contours[i];
@@ -277,15 +291,12 @@ function loopAround(contours, points) {
   return null;
 }
 
-/** A pad or hole may sit on the board's edge (castellated holes, edge pads): this far past it, mm. */
-const EDGE_SLACK_MM = 0.5;
-
 /**
  * The loop that is the board. With the board's `width`/`height` (e.g. from a
  * .gbrjob) the loop whose box matches within 2 mm in total wins -- reliable
- * even with a plotted sheet border. Without a size, `around` (points that lie
- * on the board: holes, pads) tells the board from a drawing sheet: the smallest
- * loop that holds them all (see `loopAround()`). Otherwise the largest loop.
+ * even with a plotted sheet border. Without a size, `around` (every pad and hole
+ * we know: points that lie on the board) can tell the board from a drawing sheet
+ * (see `boardOnSheet()`); holes alone are too few to say. Otherwise the largest loop.
  */
 export function pickBoard(contours, { width = null, height = null, around = null } = {}) {
   if (!contours.length) return null;
@@ -293,12 +304,10 @@ export function pickBoard(contours, { width = null, height = null, around = null
     const error = (contour) =>
       Math.abs(contour.bounds.maxX - contour.bounds.minX - width) +
       Math.abs(contour.bounds.maxY - contour.bounds.minY - height);
-    let best = contours[0];
-    for (const contour of contours) if (error(contour) < error(best)) best = contour;
+    const best = contours.reduce((a, b) => (error(b) < error(a) ? b : a));
     if (error(best) <= 2) return best;
   }
-  const found = around && around.length && contours.length > 1 ? loopAround(contours, around) : null;
-  return found ?? contours[0];
+  return (around?.length && boardOnSheet(contours, around)) || contours[0];
 }
 
 function sameLoop(a, b, tolerance) {
@@ -373,6 +382,22 @@ export function gerberExtents(text) {
       : { minX: x, maxX: x, minY: y, maxY: y };
   }
   return bounds;
+}
+
+/** Where a Gerber flashes, mm: a copper layer's pads and vias, points that lie on the board (`pickBoard()`'s `around`). */
+export function flashPoints(text) {
+  const scale = scaleOf(text);
+  const points = [];
+  let x = 0;
+  let y = 0;
+  for (const raw of String(text).split(/\r?\n/)) {
+    const match = OP.exec(raw.trim());
+    if (!match) continue;
+    if (match[2] != null) x = Number(match[2]) * scale;
+    if (match[3] != null) y = Number(match[3]) * scale;
+    if (match[6] === "3") points.push([x, y]);
+  }
+  return points;
 }
 
 /**
