@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>boarddd/boardview tests</title>
+<style>html, body { margin: 0; height: 100%; } #host { position: fixed; inset: 0; }</style>
+<div id="host"></div>
+<script type="module">
+  // The open demo board in a viewer; what it says is kept in window.said. ?bare: without parts, names or paint.
+  import * as boardview from '/src/boardview/index.js';
+  const at = '/fixtures/royalblue54L_feather/';
+  const names = ['Edge_Cuts.gbr', 'F_Cu.gbr', 'B_Cu.gbr', 'In1_Cu.gbr', 'In2_Cu.gbr', 'F_Mask.gbr', 'B_Mask.gbr', 'F_Silkscreen.gbr', 'B_Silkscreen.gbr', 'F_Paste.gbr', 'PTH.drl', 'NPTH.drl'];
+  const query = new URLSearchParams(location.search);
+  const files = await Promise.all(names.map(async (n) => ({ name: `RoyalBlue54L-Feather-${n}`, text: await (await fetch(`${at}fab/RoyalBlue54L-Feather-${n}`)).text() })));
+  const { components } = await (await fetch(`${at}board.json`)).json();
+  if (query.has('bare')) for (const f of files) f.text = f.text.replace(/^%T[ADFO].*\*%\r?\n/gm, '').replace(/^G04 #@!.*\r?\n/gm, '');
+  const data = boardview.boardFromGerbers(files, { name: 'RoyalBlue54L Feather', colors: { mask: 'blue' }, parts: query.has('bare') ? null : components });
+  window.said = [];
+  window.boardview = boardview;
+  window.data = data;
+  window.open_ = async (options = {}) => {
+    window.view?.destroy();
+    const view = boardview.createBoardView(document.getElementById('host'), { data, ...options });
+    for (const name of ['change', 'select', 'follow', 'error']) view.on(name, (e) => window.said.push({ name, ...(name === 'error' ? { error: String(e.error) } : e) }));
+    window.view = view;
+    await view.ready();
+  };
+  await window.open_({ state: boardview.parseBoardState(new URLSearchParams(location.hash.slice(1))) });
+  window.ready = true;
+</script>

@@ -70,6 +70,35 @@ test("pickBoard prefers the loop matching a stated board size over a sheet borde
   assert.deepEqual(gerberExtents(text), { minX: -100, maxX: 200, minY: -100, maxY: 100 });
 });
 
+const box = (x0, y0, x1, y1) => segment([x0, y0], [x1, y0]) + segment([x1, y0], [x1, y1]) + segment([x1, y1], [x0, y1]) + segment([x0, y1], [x0, y0]);
+
+test("without a size, what lies on the board tells it from a drawing sheet", () => {
+  // the sheet's double border, its title block and a 20 x 15 board with a slot
+  const text = header + box(-100, -100, 200, 100) + box(-98, -98, 198, 98) + box(100, -98, 198, -60) + box(0, 0, 20, 15) + box(5, 5, 8, 7) + "M02*\n";
+  const contours = outlineContours(text);
+  const pads = [[1, 1], [19, 14], [10, 9], [-0.3, 7]]; // one pad hangs over the edge (castellated)
+  assert.deepEqual(pickBoard(contours, { around: pads }).bounds, { minX: 0, maxX: 20, minY: 0, maxY: 15 });
+  assert.equal(boardOutline(text, { around: pads }).holes.length, 1, "its slot stays its cutout");
+  assert.equal(pickBoard(contours, { around: [] }), contours[0], "nothing on the board: the largest loop, as before");
+  assert.equal(pickBoard(contours, { around: [[1, 1], [500, 500]] }), contours[0], "a point outside every loop decides nothing");
+  assert.deepEqual(pickBoard(contours, { width: 296, height: 196, around: pads }).bounds.maxX, 198, "a stated size comes first");
+});
+
+test("a frame's window with loose boards in it is not the board", () => {
+  const text = header + box(0, 0, 100, 60) + box(5, 5, 95, 55) + box(10, 10, 40, 50) + box(50, 10, 80, 50) + "M02*\n";
+  const contours = outlineContours(text);
+  const pads = [[12, 12], [30, 40], [52, 12], [70, 40]];
+  assert.equal(pickBoard(contours, { around: pads }), contours[0], "two boards in a frame: the frame");
+});
+
+test("a loop inside a cutout is no second cutout", () => {
+  const text = header + box(0, 0, 30, 30) + box(5, 5, 25, 25) + box(6, 6, 24, 24) + box(7, 7, 23, 23) + "M02*\n";
+  const outline = boardOutline(text);
+  assert.equal(outline.holes.length, 1);
+  const area = signedArea(outline.outer) - outline.holes.reduce((sum, hole) => sum + Math.abs(signedArea(hole)), 0);
+  assert.equal(Math.round(area), 500, "900 less the 400 of the one cutout, not less than nothing");
+});
+
 test("a KiCad plot with the drawing sheet is read by its Profile strokes alone", () => {
   // As KiBot plots Edge.Cuts by default: the sheet's border and title block with plain
   // apertures, the board with `.AperFunction,Profile` ones. No board size to go by.

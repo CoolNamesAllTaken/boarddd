@@ -483,6 +483,34 @@ test('a broken source reports an error event, the rest of the scene still draws'
   expect(res.tiles).toEqual([true, false]);
 });
 
+test('setLayer changes one layer in place: the pane stays, the old picture until the new one; null clears it', async ({ page }) => {
+  const res = await page.evaluate(async () => {
+    const { view2d } = window.v2;
+    const s = window.v2.mount({ bounds: { minX: 0, maxX: 10, minY: 0, maxY: 10 } });
+    const fill = (color) => view2d.draw((g) => { g.fillStyle = color; g.fillRect(0, 0, 10, 10); });
+    const mid = () => { const c = s.capture(); return [...c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data].slice(0, 3).join(); };
+    const under = fill('#0000ff');
+    s.setScene([{ layers: [{ content: under }, { content: fill('#ff0000') }] }]);
+    await s.ready();
+    const pane = s.panes[0].el;
+    const out = { first: mid(), renders: s.stats().renders };
+    const errors = [];
+    s.on('error', () => { errors.push(1); s.setLayer(0, 1, { content: fill('#00ff00') }); });
+    s.setLayer(0, 1, { content: view2d.draw(() => { throw new Error('no'); }) });
+    out.meanwhile = mid();
+    await s.ready();
+    out.after = mid();
+    out.errors = errors.length;
+    s.setLayer(0, 1, { content: null });
+    out.cleared = mid();
+    await s.ready();
+    out.same = s.panes[0].el === pane;
+    out.drawn = s.stats().renders - out.renders;
+    return out;
+  });
+  expect(res).toEqual({ first: '255,0,0', renders: 2, meanwhile: '255,0,0', after: '0,255,0', errors: 1, cleared: '0,0,255', same: true, drawn: 1 });
+});
+
 // --- a board drawn from single-colour layers (an app's own palette): gentoo's flat views
 
 /** royalblue54L's outline rings (world mm) and holes. */

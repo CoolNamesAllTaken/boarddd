@@ -154,9 +154,14 @@ def read_files(files: Mapping[str, bytes], *, name: str | None = None, conventio
     if gbrjob.looks_like_panel(gbrjob.project_name(job_text)):
         warnings.append(f"the job file names a panel ({gbrjob.project_name(job_text)}); read as one board")
 
-    board.outline = _outline(files, layers, gbrjob.board_size(job_text), warnings)
+    outline_at = len(warnings)
     board.drills = _drills(files, layers, warnings)
     board.components = _components(files, by_kind.get(FabFile.PLACEMENT, []), warnings)
+    # what lies on the board tells it from a drawing sheet on the outline layer when no job file has its size
+    around = [(d.x, d.y) for d in board.drills] or [(c.x, c.y) for c in board.components]
+    about_outline: list[str] = []
+    board.outline = _outline(files, layers, gbrjob.board_size(job_text), around, about_outline)
+    warnings[outline_at:outline_at] = about_outline
     _apply_bom(board.components, files, by_kind.get(FabFile.BOM, []), warnings)
     board.warnings = warnings
     return board
@@ -408,12 +413,12 @@ def _wound(points: Iterable[tuple[float, float]], ccw: bool) -> list[tuple[float
     return pts if (_signed_area(pts) > 0) == ccw else pts[::-1]
 
 
-def _outline(files, layers, size, warnings) -> m.Outline | None:
+def _outline(files, layers, size, around, warnings) -> m.Outline | None:
     edges = [la for la in layers if la.role == "outline"]
     for layer in edges:
         text = _text(files[layer.files[0]])
         found = outline.contours(text)
-        board = outline.pick_board(found, *(size or (None, None)))
+        board = outline.pick_board(found, *(size or (None, None)), around)
         if board is None:
             continue
         if len(edges) > 1:

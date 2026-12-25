@@ -7,6 +7,8 @@ PR review) and internal tools. Framework-free ES modules, no build step, `.d.ts`
   and drill diffs, layer roles, board outlines, view math, contour tracing.
 - **`boarddd/view2d`**: the 2D board stage on `boarddd/gerber`: pan/zoom, synced panes, layer stack,
   compare modes (side by side, diff, onion, swipe), ink diff of SVG sheets, measure, overlays, picking.
+- **`boarddd/boardview`**: the board viewer: real faces, an X-ray of the copper, parts and nets chosen on the board or in
+  a list, links; also in a closed frame. See [docs/boardview.md](docs/boardview.md).
 - **`boarddd/geom`**: pure geometry, no three.js: coordinate frames, outlines and winding, round
   holes and stadium slots, hole budget, KiCad pad shapes (shape offset, rotation, roundrect, ...).
 - **`boarddd/board`**: the board solid from an outline and drills (plated barrels, caps, UVs), face
@@ -104,6 +106,19 @@ visible area when zoomed further). One frame per renderer at a time (`inTurn`). 
 `import.meta`: inputs are text / images, so a classic-script bundle works from file://. Demo:
 `examples/view2d.html`. Ported from kipr (`panzoom.js`, `compare.js`, `inkdiff.js`, `viewstate.js`,
 `layout.js`, `board.js`) and gentoo (`guide/stage.js`, `viewer.js`).
+
+### `boarddd/boardview`
+
+```js
+import { createBoardView, readBoardZip } from 'boarddd/boardview';
+
+const view = createBoardView(el, { data: await readBoardZip(bytes) });   // or boardFromGerbers(files), boardData({...})
+view.select({ part: 'U1', pad: 33 });
+```
+
+A whole board to look at: top and bottom, X-ray, parts, nets, search, pin 1, measuring, keys and fingers. It fetches and
+stores nothing. `facePicture()` draws one side of a board for any other page. [docs/boardview.md](docs/boardview.md);
+example: `examples/boardview.html`.
 
 ### `boarddd/geom` (pure, no three.js)
 
@@ -442,6 +457,10 @@ coordinates), z up out of the top copper, board bottom face at z = 0 and top fac
   state round trip, resharpen / render on demand), the same from an esbuild bundle over file://, and
   `examples/view2d.html`. `V2_SHOTS=dir` saves their screenshots.
   `PW_PORT` changes the server port (several checkouts at once).
+- `boarddd/boardview`: the data, the part and net index and links under node (`test/boardview/`); in a browser, on
+  royalblue54L_feather: choosing on the board and in the list, nets, X-ray, keys, fingers, a board without names, no WebGL,
+  and the built frame under its policy (`PW_SHOTS=dir` saves pictures). `PW_BROWSER=webkit` runs any browser test there;
+  `PW_EXECUTABLE` names the browser.
 - `boarddd/model`: `validateBoard` against the shared cases in `fixtures/model/` (pytest runs the same
   file), and the royalblue54L_feather golden `board.json` against boarddd's own `.kicad_mod` parser and
   the drill files.

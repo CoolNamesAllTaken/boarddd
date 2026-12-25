@@ -286,7 +286,8 @@ export type Stage = {
   readonly bounds: Bounds | null;
   readonly tool: 'pan' | 'measure';
   setScene(panes: PaneSpec[]): void;
-  setLayer(pane: number, layer: number, change: { opacity?: number; clip?: SceneLayer['clip'] }): void;
+  /** `content` changes in place: the old picture stays until the new one is drawn; null clears the layer at once. */
+  setLayer(pane: number, layer: number, change: { opacity?: number; clip?: SceneLayer['clip']; content?: Content | null }): void;
   setBounds(b: Bounds | null): void;
   setFlip(flip: boolean): void;
   fit(): void;

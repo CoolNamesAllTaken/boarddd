@@ -164,7 +164,7 @@ export function planes(zones, boardArea, layers = []) {
     .map(([k, area]) => [JSON.parse(k), area])
     .sort((a, b) => (rank.get(a[0][0]) ?? rank.size) - (rank.get(b[0][0]) ?? rank.size) || b[1] - a[1])
     .map(([[layer, net], area]) => {
-      const coverage = boardArea ? round(Math.min(area / boardArea, 1), 4) : null;
+      const coverage = boardArea > 0 ? round(Math.min(area / boardArea, 1), 4) : null;
       return { layer, net, area: round(area, 4), coverage, solid: Boolean(coverage && coverage >= PLANE_COVERAGE) };
     });
 }

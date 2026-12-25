@@ -61,14 +61,16 @@ async function layerText(entry, strip) {
  * renderer's even-odd fill, leaving no board for the mask. The file as given
  * with `outlineRings: false`, or when nothing closes.
  */
-async function outlineText(entry, { outlineRings = true, boardSize = null } = {}) {
+async function outlineText(entry, { outlineRings = true, boardSize = null } = {}, drills = []) {
   if (!entry) return null;
   const text = await layerText(entry, false);
   if (!hasGeometry(text.source)) return null;
   if (outlineRings === false) return text;
   const source = profileOnly(text.source);
   const contours = outlineContours(source);
-  const board = pickBoard(contours, boardSize ?? {});
+  // without the board's size, its holes tell it from a drawing sheet that carries no Profile attribute
+  const how = boardSize ?? (contours.length > 1 ? { around: await drilledAt(drills) } : {});
+  const board = pickBoard(contours, how);
   const extents = board && gerberExtents(source);
   if (!board || !extents) return { source, name: text.name };
   const { bounds } = board;
@@ -76,8 +78,18 @@ async function outlineText(entry, { outlineRings = true, boardSize = null } = {}
   const twice = contours.some((other) => other !== board && other.area >= SAME_AREA * board.area && other.area <= board.area / SAME_AREA &&
     ["minX", "maxX", "minY", "maxY"].every((side) => Math.abs(other.bounds[side] - bounds[side]) <= SAME_MM));
   if (past <= OUTSIDE_MM && !twice) return { source, name: text.name };
-  const shape = boardOutline(source, boardSize ?? {});
+  const shape = boardOutline(source, how);
   return { source: ringsToGerber([shape.outer, ...shape.holes]), name: text.name };
+}
+
+/** Where a board is drilled: points that lie on it. */
+async function drilledAt(drills) {
+  const points = [];
+  for (const drill of drills) {
+    const text = await sourceToText(unwrap(drill).source);
+    if (!text.startsWith("%ODB++LAYER%")) for (const hole of parseExcellon(text)) points.push([hole.x, hole.y]);
+  }
+  return points;
 }
 
 /** Drawn this far past the board's loop (mm), an outline carries more than the board: a stroke's half-width is less. */
@@ -170,7 +182,7 @@ export async function addBoardLayers(renderer, board, options = {}) {
     const text = await layerText(entry, stripIt);
     return hasGeometry(text.source) ? text : null;
   };
-  const outline = await outlineText(face.outline, options);
+  const outline = await outlineText(face.outline, options, face.drills);
   const copper = await load(face.copper, strip);
   const maskText = face.mask ? await layerText(face.mask, strip) : null;
   const mask = maskText && hasGeometry(maskText.source) ? maskText : null;

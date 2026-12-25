@@ -1,0 +1,307 @@
+// boarddd/boardview in a browser: the real faces, the X-ray, parts and nets chosen on the board and in the lists, keys,
+// fingers, links, and the same viewer in a closed frame. PW_SHOTS=dir keeps pictures.
+import { test, expect } from '@playwright/test';
+import { boardviewFrame } from '../../scripts/build-boardview-frame.mjs';
+import { boardZip } from '../boardview/helper.mjs';
+
+const shots = process.env.PW_SHOTS;
+const shot = (page, name) => (shots ? page.screenshot({ path: `${shots}/${name}.png` }) : null);
+
+async function open(page, hash = '', query = '') {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(`/test/browser/pages/boardview.html${query}${hash ? `#${new URLSearchParams(hash)}` : ''}`);
+  await page.waitForFunction(() => window.ready, null, { timeout: 60_000 });
+  return errors;
+}
+const state = (page) => page.evaluate(() => { const { part, pad, net, side, look } = view.getState(); return { part, pad, net, side, look }; });
+/** Where a board point is on the page. */
+const spot = (page, x, y) => page.evaluate(([bx, by]) => { const r = view.stage.root.getBoundingClientRect(); const [px, py] = view.stage.toScreen(bx, by); return { x: r.left + px, y: r.top + py }; }, [x, y]);
+const padSpot = async (page, ref, number) => { const at = await page.evaluate(([r, n]) => view.model.pad(r, n).at, [ref, number]); return spot(page, ...at); };
+/** The color the stage has at a board point: the picture, not the marks. */
+const color = (page, x, y) => page.evaluate(async ([bx, by]) => { await view.ready(); const c = view.stage.capture(); const [px, py] = view.stage.toScreen(bx, by); return [...c.getContext('2d').getImageData(Math.round(px), Math.round(py), 1, 1).data]; }, [x, y]);
+
+test('a press on a pad chooses the part, the pad and its net; the list and the card follow; Esc lets go', async ({ page }) => {
+  const errors = await open(page);
+  const p = await padSpot(page, 'U2', '1');
+  await page.mouse.click(p.x, p.y);
+  const net = await page.evaluate(() => view.model.pad('U2', '1').net);
+  expect(await state(page)).toMatchObject({ part: 'U2', pad: '1', side: 'top' });
+  await expect(page.locator('.bdv-card h2')).toContainText('U2');
+  await expect(page.locator('.bdv-pads [aria-current=true] b')).toHaveText('1');
+  await expect(page.locator('.bdv-refs [aria-current=true]')).toHaveText('U2');
+  await expect(page.locator('.bdv-refs [aria-current=true]')).toBeInViewport();
+  await expect(page.locator('.bdv-tag')).toContainText('U2 pad 1');
+  expect((await page.evaluate(() => said.filter((s) => s.name === 'select'))).at(-1)).toMatchObject({ part: 'U2', pad: '1', net });
+  await expect(page.locator('.bdv-chosen .bdv-frame')).toHaveCount(1);
+  await shot(page, 'boardview-pad');
+  await page.keyboard.press('Escape');
+  expect(await state(page)).toMatchObject({ part: null, pad: null, net: null });
+  await expect(page.locator('.bdv-card')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('a press in the list shows the part on the board and all of its kind', async ({ page }) => {
+  await open(page);
+  await page.locator('.bdv-refs button', { hasText: /^C12$/ }).click();
+  expect((await state(page)).part).toBe('C12');
+  const n = await page.evaluate(() => view.model.same('C12').length);
+  expect(n).toBeGreaterThan(3);
+  await expect(page.locator('.bdv-marks .bdv-same')).toHaveCount(n - 1);
+  const seen = await page.evaluate(() => { const b = view.model.part('C12').bounds; const [x, y] = view.stage.toScreen(b.minX, b.minY); const r = view.stage.root.getBoundingClientRect(); return x > 0 && x < r.width && y > 0 && y < r.height; });
+  expect(seen).toBe(true);
+  // the row itself walks through its parts
+  await page.locator('.bdv-row[data-on] .bdv-main-row').click();
+  expect((await state(page)).part).toBe('C16');
+  await page.keyboard.press('p');
+  expect((await state(page)).part).toBe('C12');
+});
+
+test('a net lights up; what it connects leads on', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Nets', exact: true }).click();
+  const name = await page.evaluate(() => view.model.nets.find((n) => n.tracks.length > 3 && n.pads.length === 2 && n.layers.has('F.Cu') && n.tracks.some((t) => t.layer === 'F.Cu' && Math.hypot(t.end[0] - t.start[0], t.end[1] - t.start[1]) > 1)).name);
+  const at = await page.evaluate((n) => { const t = view.model.net(n).tracks.filter((x) => x.layer === 'F.Cu').sort((a, b) => Math.hypot(b.end[0] - b.start[0], b.end[1] - b.start[1]) - Math.hypot(a.end[0] - a.start[0], a.end[1] - a.start[1]))[0]; return [(t.start[0] + t.end[0]) / 2, (t.start[1] + t.end[1]) / 2]; }, name);
+  await page.evaluate(([cx, cy]) => view.stage.setView({ cx, cy, s: 80 }), at);
+  const before = await color(page, ...at);
+  await page.locator(`.bdv-row[data-net="${name}"] button`).click();
+  expect(await state(page)).toMatchObject({ part: null, net: name });
+  const lit = await color(page, ...at);
+  expect(lit[0]).toBeGreaterThan(200); // #ffd23f
+  expect(lit[2]).toBeLessThan(120);
+  expect(before.slice(0, 3)).not.toEqual(lit.slice(0, 3));
+  await shot(page, 'boardview-net');
+  const chips = page.locator('.bdv-card .bdv-chip');
+  await expect(chips).toHaveCount(await page.evaluate((n) => view.model.goesTo(n).length, name));
+  await chips.first().click();
+  const now = await page.evaluate(() => ({ ...view.getState(), net: view.model.pad(view.getState().part, view.getState().pad).net }));
+  expect(now.net).toBe(name);
+});
+
+test('the bottom is turned over, the X-ray shows every layer, switches take layers away', async ({ page }) => {
+  await open(page);
+  const left = () => page.evaluate(() => view.stage.toScreen(view.model.data.bounds.minX, 0)[0] < view.stage.toScreen(view.model.data.bounds.maxX, 0)[0]);
+  expect(await left()).toBe(true);
+  await page.getByRole('button', { name: 'Bottom side' }).click();
+  expect(await left()).toBe(false);
+  await page.keyboard.press('t');
+  // a pad: gold as the board comes back; with the copper switched off it is laminate
+  const at = await page.evaluate(() => view.model.pad('C1', '1').at);
+  const gold = await color(page, ...at);
+  expect(gold[0]).toBeGreaterThan(gold[2] + 60);
+  await page.getByRole('button', { name: 'What is shown' }).click();
+  await page.locator('.bdv-pop').getByRole('button', { name: 'Copper' }).click();
+  const bare = await color(page, ...at);
+  expect(bare).not.toEqual(gold);
+  await page.locator('.bdv-pop').getByRole('button', { name: 'Copper' }).click();
+  await page.getByRole('button', { name: 'X-ray', exact: true }).click();
+  const red = await color(page, ...at);
+  expect(red[0]).toBeGreaterThan(red[2] + 60); // #e8604a
+  await expect(page.locator('.bdv-pop button')).toHaveCount(await page.evaluate(() => view.model.layers.length + 4));
+  await shot(page, 'boardview-xray');
+  await page.locator('.bdv-pop').getByRole('button', { name: 'Top', exact: true }).click();
+  const off = await color(page, ...at);
+  expect(off[0]).toBeLessThan(red[0] - 60);
+  expect(await page.evaluate(() => view.link().on.split(',').includes('F.Cu'))).toBe(false);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.bdv-pop')).toBeHidden();
+});
+
+test('search: by reference, value and net; Enter takes the first', async ({ page }) => {
+  await open(page);
+  await page.keyboard.press('Tab');
+  await page.locator('.bdv-board').focus();
+  await page.keyboard.press('/');
+  await expect(page.locator('.bdv-find input')).toBeFocused();
+  await page.keyboard.type('100nf');
+  expect(await page.locator('.bdv-list .bdv-refs button').count()).toBeGreaterThan(3);
+  await page.locator('.bdv-find input').fill('gnd');
+  await expect(page.locator('.bdv-list .is-net').first()).toContainText('GND');
+  await page.locator('.bdv-find input').fill('u1');
+  await page.keyboard.press('Enter');
+  expect((await state(page)).part).toBe('U1');
+  await page.locator('.bdv-find input').fill('nothing like it');
+  await expect(page.locator('.bdv-list')).toHaveText('Nothing by that name');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.bdv-tabs')).toBeVisible();
+});
+
+test('a link opens what it names; what the board does not have is said', async ({ page }) => {
+  await open(page, { part: 'U2', pad: '3', look: 'xray', off: 'silk' });
+  expect(await state(page)).toMatchObject({ part: 'U2', pad: '3', look: 'xray' });
+  expect(await page.evaluate(() => view.link())).toMatchObject({ part: 'U2', pad: '3', look: 'xray', off: 'silk' });
+  await page.evaluate(() => view.setState(boardview.parseBoardState({ part: 'U999' })));
+  await expect(page.locator('.bdv-tag')).toHaveText('U999 is not on this board');
+  await page.evaluate(() => view.setState(boardview.parseBoardState({ part: 'U2', pad: '999' })));
+  await expect(page.locator('.bdv-tag')).toHaveText('U2 has no pad 999');
+  await page.evaluate(() => view.setState(boardview.parseBoardState({ net: 'GND', side: 'bottom', z: '140,-105,20' })));
+  await expect.poll(() => page.evaluate(() => said.filter((s) => s.name === 'change').at(-1)?.link), { timeout: 30_000 }).toMatchObject({ net: 'GND', side: 'bottom', z: '140,-105,20' });
+  expect(await page.evaluate(() => [view.select({ part: 'C1' }), view.select({ net: 'no such' }), view.select(null)])).toEqual([true, false, true]);
+});
+
+test('keys move, zoom and turn the board; measuring takes two points', async ({ page }) => {
+  await open(page);
+  await page.locator('.bdv-board').focus();
+  const v0 = await page.evaluate(() => view.stage.getView());
+  await page.keyboard.press('+');
+  await page.keyboard.press('ArrowRight');
+  const v1 = await page.evaluate(() => view.stage.getView());
+  expect(v1.s).toBeCloseTo(v0.s * 1.4, 5);
+  expect(v1.cx).toBeGreaterThan(v0.cx);
+  await page.keyboard.press('0');
+  expect(await page.evaluate(() => view.stage.getRegion())).toBe(null);
+  await page.keyboard.press('b');
+  expect((await state(page)).side).toBe('bottom');
+  await page.keyboard.press('t');
+  await page.keyboard.press('m');
+  const [a, b] = [await spot(page, 130, -105), await spot(page, 140, -105)];
+  await page.mouse.click(a.x, a.y);
+  await page.mouse.click(b.x, b.y);
+  await expect(page.locator('.bdv-tag')).toContainText(/d (9\.9|10\.0)\d+ mm/);
+  expect((await state(page)).part).toBe(null);
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => view.stage.tool)).toBe('pan');
+});
+
+test('pin 1 is marked where it matters, on the side in view', async ({ page }) => {
+  await open(page);
+  const expected = await page.evaluate(() => view.model.parts.filter((p) => p.side === 'top' && p.polar && p.pin1 && p.fitted && p.bounds).length);
+  await expect(page.locator('.bdv-pin1')).toHaveCount(expected);
+  expect(expected).toBeGreaterThan(5);
+  await page.evaluate(() => view.setState({ show: { pin1: false, names: true } }));
+  await expect(page.locator('.bdv-pin1')).toHaveCount(0);
+  await expect(page.locator('.bdv-name', { hasText: /^U1$/ })).toHaveCount(1);
+});
+
+test('a board without names: its picture and copper, and it says what is missing', async ({ page }) => {
+  const errors = await open(page, '', '?bare');
+  await expect(page.locator('.bdv-list')).toHaveText('No parts in the files');
+  await page.getByRole('button', { name: 'Nets', exact: true }).click();
+  await expect(page.locator('.bdv-list')).toHaveText('No net names in the files');
+  const p = await spot(page, 148, -105);
+  await page.mouse.click(p.x, p.y);
+  expect(await state(page)).toMatchObject({ part: null, net: null });
+  await page.keyboard.press('x');
+  expect((await state(page)).look).toBe('xray');
+  expect(errors).toEqual([]);
+});
+
+test('without WebGL the copper is still there', async ({ page }) => {
+  await page.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) ? null : get.call(this, kind, ...rest); }; });
+  await open(page);
+  await expect.poll(async () => (await state(page)).look).toBe('xray');
+  await expect(page.locator('.bdv-tag')).toHaveText('The real board can’t be drawn here');
+  const at = await page.evaluate(() => view.model.pad('C1', '1').at);
+  expect((await color(page, ...at))[0]).toBeGreaterThan(150);
+  // asked for again it is tried again: here in vain, on a phone that had taken WebGL away it works
+  await page.getByRole('button', { name: 'The real board' }).click();
+  await expect.poll(async () => (await state(page)).look).toBe('xray');
+  expect(await page.evaluate(() => said.filter((s) => s.name === 'error').length)).toBeGreaterThan(1);
+});
+
+test('one renderer draws everything', async ({ page }) => {
+  await page.addInitScript(() => { window.contexts = 0; const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { if (/webgl/.test(kind) && !this.counted) { this.counted = true; window.contexts += 1; } return get.call(this, kind, ...rest); }; });
+  await open(page);
+  await page.evaluate(async () => { for (const s of [{ side: 'bottom' }, { side: 'top' }, { show: { mask: false } }, { look: 'xray' }, { look: 'real' }]) { view.setState(s); await view.ready(); } });
+  expect(await page.evaluate(() => window.contexts)).toBe(1);
+});
+
+test('names from a file are text, never markup; a card may carry links', async ({ page }) => {
+  await open(page);
+  await page.evaluate(async () => {
+    const evil = '<img src=x onerror="window.hacked=1">';
+    const d = boardview.boardData({ name: evil, outline: { board: [[0, 0], [20, 0], [20, 10], [0, 10]] }, parts: [{ ref: evil, value: evil, description: evil, mpn: 'M1', x: 5, y: 5, box: [-1, -1, 1, 1], side: 'top' }], copper: { layers: ['F.Cu'], pads: [{ at: [5, 5], ref: evil, number: '1', net: evil, layers: ['F.Cu'], polygons: [[[4, 4], [6, 4], [6, 6], [4, 6]]] }] } });
+    await window.open_({ data: d, links: (item) => (item.part ? [{ id: 'record', label: 'Part' }, { label: 'Sheet', href: '/x.pdf' }] : null) });
+    view.select({ part: evil, pad: '1' });
+  });
+  await expect(page.locator('.bdv-card h2')).toContainText('<img');
+  expect(await page.locator('.bdv img').count()).toBe(0);
+  expect(await page.evaluate(() => window.hacked)).toBeUndefined();
+  await page.getByRole('button', { name: 'Part', exact: true }).click();
+  expect((await page.evaluate(() => said.filter((s) => s.name === 'follow'))).at(-1)).toMatchObject({ id: 'record', item: { mpn: 'M1' } });
+  await expect(page.getByRole('link', { name: 'Sheet' })).toHaveAttribute('rel', 'noopener');
+});
+
+test('a destroyed viewer leaves nothing behind', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { view.destroy(); });
+  expect(await page.locator('#host > *').count()).toBe(0);
+});
+
+test('facePicture: the layers asked for, cut at the edge, the size asked for', async ({ page }) => {
+  await open(page);
+  const r = await page.evaluate(async () => {
+    const { facePicture } = boardview;
+    const { createGerberRenderer } = await import('/src/gerber/index.js');
+    const renderer = createGerberRenderer(document.createElement('canvas'), {});
+    const face = data.faces.top;
+    const b = data.bounds;
+    const px = (c, x, y, bounds) => [...c.getContext('2d').getImageData(Math.round(((x - bounds.minX) / (bounds.maxX - bounds.minX)) * c.width), Math.round(((bounds.maxY - y) / (bounds.maxY - bounds.minY)) * c.height), 1, 1).data];
+    const grown = { minX: b.minX - 2, maxX: b.maxX + 2, minY: b.minY - 2, maxY: b.maxY + 2 };
+    const all = await facePicture(renderer, face, { bounds: grown, maxPx: 800, palette: { mask: 'red' } });
+    const none = await facePicture(() => renderer, face, { bounds: grown, maxPx: 800, show: [] });
+    const [cx, cy] = view.model.pad('C1', '1').at;
+    const hole = data.holes.find((h) => h.d > 2);
+    const edge = view.model.copper.pads.find((p) => p.polygons.some((q) => q.some(([, y]) => y > b.maxY + 0.3)));
+    const over = edge && [edge.at[0], b.maxY + 0.3];
+    return {
+      size: [all.width, all.height], pad: px(all, cx, cy, grown), nopad: px(none, cx, cy, grown), hole: px(all, hole.x, hole.y, grown), nohole: px(none, hole.x, hole.y, grown), outside: px(all, b.minX - 1, b.minY - 1, grown), over: over && px(all, ...over, grown),
+      small: await facePicture(renderer, face, { bounds: { minX: 130, maxX: 131, minY: -101, maxY: -100 } }).then((c) => [c.width, c.height]),
+    };
+  });
+  expect(r.size[0]).toBe(800);
+  expect(r.small).toEqual([100, 100]);
+  expect(r.pad[0]).toBeGreaterThan(r.pad[2] + 60);
+  expect(r.nopad).not.toEqual(r.pad);
+  expect(r.hole.slice(0, 3)).toEqual([0x15, 0x18, 0x1b]);
+  expect(r.nohole).not.toEqual(r.hole);
+  expect(r.outside[3]).toBe(0);
+  if (r.over) expect(r.over[3]).toBe(0);
+});
+
+test.describe('fingers', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 780 } });
+  test('on a phone: the board above, the card below, everything within reach', async ({ page }) => {
+    await open(page);
+    const [board, side] = [await page.locator('.bdv-board').boundingBox(), await page.locator('.bdv-side').boundingBox()];
+    expect(side.y).toBeGreaterThan(board.y + board.height - 1);
+    expect(board.height).toBeGreaterThan(250);
+    const p = await padSpot(page, 'U2', '1');
+    await page.touchscreen.tap(p.x, p.y);
+    expect((await state(page)).part).toBe('U2');
+    await expect(page.locator('.bdv-list')).toBeHidden();
+    await expect(page.locator('.bdv-pads [aria-current=true]')).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    const low = await page.evaluate(() => [...document.querySelectorAll('.bdv-bar button')].every((b) => { const r = b.getBoundingClientRect(); return r.right <= innerWidth && r.width >= 36; }));
+    expect(low).toBe(true);
+    await shot(page, 'boardview-phone');
+    await page.getByRole('button', { name: 'Close ( Esc )' }).tap();
+    await expect(page.locator('.bdv-list')).toBeVisible();
+    await page.getByRole('button', { name: 'Parts and nets' }).tap();
+    await expect(page.locator('.bdv-side')).toBeHidden();
+  });
+});
+
+test('in a closed frame: no network, no origin, the board handed in as bytes', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto('/test/browser/pages/boardview-frame.html');
+  await page.waitForFunction(() => window.ready);
+  const html = await boardviewFrame({ html: true });
+  await page.route('**/board.zip', (route) => route.fulfill({ body: Buffer.from(boardZip()) }));
+  await page.evaluate(async (h) => window.start(h, await (await fetch('/board.zip')).arrayBuffer(), { link: { part: 'U2' }, theme: 'dark', links: { part: [{ id: 'record', label: 'Part' }] } }), html);
+  const last = (type) => page.evaluate((t) => window.said.filter((s) => s.type === t).at(-1), type);
+  await expect.poll(() => last('opened'), { timeout: 60_000 }).toMatchObject({ name: 'RoyalBlue54L Feather', parts: 71, origin: 'null' });
+  const frame = page.frameLocator('iframe');
+  await expect(frame.locator('.bdv-card h2')).toContainText('U2');
+  await expect(frame.locator('.bdv-bar').getByRole('button', { name: 'The real board' })).toHaveAttribute('aria-pressed', 'true');
+  await shot(page, 'boardview-frame');
+  await frame.getByRole('button', { name: 'Part', exact: true }).click();
+  await expect.poll(() => last('follow')).toMatchObject({ id: 'record', part: 'U2' });
+  await page.evaluate(() => window.tell({ type: 'show', link: { net: 'GND', side: 'bottom' } }));
+  await expect.poll(() => last('change')).toMatchObject({ link: { net: 'GND', side: 'bottom' } });
+  await page.evaluate(() => window.tell({ type: 'open', wasm: new ArrayBuffer(0), board: new Uint8Array(30).buffer }));
+  await expect.poll(() => last('error')).toMatchObject({ message: expect.stringContaining('ZIP') });
+  expect(errors).toEqual([]);
+});

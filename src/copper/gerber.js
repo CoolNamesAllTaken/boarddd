@@ -584,8 +584,14 @@ export function copperFromGerbers(files, { name = 'board', checkFills: check = t
   for (const p of doc.pads) Object.assign(p, { rotation: 0, drill: null, type: null }, { function: p.function ?? null });
   let area = null;
   if (outlineText) {
-    const o = boardOutline(outlineText);
+    // a drawing sheet plotted on the outline layer is told from the board by what is on the board
+    const around = [...holes.map((h) => [h.x, h.y]), ...doc.pads.map((p) => p.at)];
+    const o = boardOutline(outlineText, { around });
     if (o) area = Math.abs(signedArea(o.outer)) - o.holes.reduce((s, h) => s + Math.abs(signedArea(h)), 0);
+    if (area !== null && !(area > 0)) {
+      area = null;
+      warnings.push('the outline layer is not a board shape (its cutouts are larger than the board): no plane coverage');
+    }
   }
   doc.planes = planes(doc.zones, area, doc.layers);
   if (check) checkFills(doc);

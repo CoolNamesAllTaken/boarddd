@@ -740,7 +740,13 @@ def read_gerber_copper_files(
     for item in (*doc.pads, *doc.tracks, *doc.vias, *doc.zones):
         nets.setdefault(item.net, None)
     doc.nets = ([""] if "" in nets else []) + [n for n in nets if n]
-    doc.planes = cu.planes(doc.zones, cu.outline_area(board.outline), doc.layers)
+    area = cu.outline_area(board.outline)
+    if area is not None and area <= 0:
+        area = None
+        warnings.append(
+            "the outline layer is not a board shape (its cutouts are larger than the board): no plane coverage"
+        )
+    doc.planes = cu.planes(doc.zones, area, doc.layers)
     if check_fills:
         cu.check_fills(doc)
     return doc
