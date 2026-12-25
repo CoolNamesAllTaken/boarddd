@@ -18,7 +18,8 @@
 //                    more   { want: 'nets', link }   somebody wants the X-ray or a net and the nets came `later`: send open again with
 //                             the whole board and this link
 //                    hand                somebody pressed something in here (at most once a second)
-//                    free                after that press nothing in here waits for typing: the page may take the focus
+//                    free                after that press nothing in here waits for typing: the page may take the focus (it may come
+//                             more than once for one press)
 //                    error  { message }
 import { runFrame } from './frame-run.js';
 

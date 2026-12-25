@@ -142,7 +142,7 @@ and `worker-src blob:` for a Draco-compressed model. Messages, all `{ boardview:
 | `follow` | a button of `links` was pressed: `id`, and `part`, `mpn`, `value` or `net` |
 | `more` | `want: 'nets'`, `link`: see below |
 | `hand` | somebody pressed something in the frame; at most once a second, never for a key |
-| `free` | after that press nothing in the frame waits for typing: the page may take the focus back |
+| `free` | after that press (a right click too) nothing in the frame waits for typing: the page may take the focus back; may come more than once for one press |
 | `error` | `message` |
 
 **The nets later.** `nets.json` and the inner layers are most of a board file. A page can hand in the file without them and

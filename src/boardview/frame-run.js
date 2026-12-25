@@ -64,10 +64,14 @@ export function runFrame({ solid = null, draco = null } = {}) {
     hand = event.timeStamp;
     say('hand');
   }, true);
-  // After this press nobody types in here: the page may take the focus back (a scanner types into whatever has it). On click:
-  // with a finger the focus comes only after pointerup.
-  globalThis.addEventListener('click', (event) => {
-    if (event.isTrusted && !document.activeElement?.matches('input:not([type=range]), textarea, select')) say('free');
-  });
+  // After this press nobody types in here: the page may take the focus back (a scanner types into whatever has it). A right
+  // click and a drag that ends outside bring no click, so three events are heard and one press may say it more than once. With a
+  // finger the focus comes only after pointerup: what was pressed counts as well as what has the focus.
+  const typing = (el) => Boolean(el?.closest?.('input:not([type=range]), textarea, select'));
+  for (const type of ['click', 'pointerup', 'contextmenu']) {
+    globalThis.addEventListener(type, (event) => {
+      if (event.isTrusted && !typing(event.target) && !typing(document.activeElement)) say('free');
+    });
+  }
   say('ready');
 }

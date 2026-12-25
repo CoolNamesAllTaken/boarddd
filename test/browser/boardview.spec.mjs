@@ -401,12 +401,18 @@ test('in a closed frame: no network, no origin, the board handed in as bytes', a
   // a hand in the frame is heard of, at most once a second; after a press the page may have the focus back, not while somebody types
   const count = (type) => page.evaluate((t) => window.said.filter((x) => x.type === t).length, type);
   expect(await count('hand')).toBe(1);
-  await expect.poll(() => count('free')).toBe(1);
+  await expect.poll(() => count('free')).toBeGreaterThan(0);
+  const forget = () => page.evaluate(() => { window.said = window.said.filter((x) => x.type !== 'free'); });
+  await forget();
+  await frame.locator('.bdv-stage, canvas').first().click({ button: 'right' }); // no click event comes of it
+  await expect.poll(() => count('free')).toBeGreaterThan(0);
+  await forget();
   await page.waitForTimeout(1100);
+  const hands = await count('hand');
   await frame.locator('.bdv-find input').click();
   await page.keyboard.type('u2');
-  expect(await count('hand')).toBe(2);
-  expect(await count('free')).toBe(1);
+  expect(await count('hand')).toBe(hands + 1);
+  expect(await count('free')).toBe(0);
   await expect.poll(() => last('follow')).toMatchObject({ id: 'record', part: 'U2' });
   await page.evaluate(() => window.tell({ type: 'show', link: { net: 'GND', side: 'bottom' } }));
   await expect.poll(() => last('change')).toMatchObject({ link: { net: 'GND', side: 'bottom' } });
