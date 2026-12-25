@@ -23,10 +23,10 @@ const UNNAMED = {
 };
 
 /**
- * The panel in `host`. `act`: { select({ part, pad, net }), zoom(), clear(), hover(part), follow(link) }; `links(item)`: what
+ * The panel in `host`. `act`: { select({ part, pad, net }), zoom(), clear(), hover(part), follow(link), more() }; `links(item)`: what
+ * a page adds to a card, [{ label, title, href }]; `facts(item)`: lines it adds to one, [{ label, text, title }].
  * `later`: the nets can still be handed in; the list says so and a press on its tab asks (`act.more()`).
  * `isBlock(ref)`: whether the 3D shows a part as a plain block; its card says so.
- * a page adds to a card, [{ label, title, href }]; `facts(item)`: lines it adds to one, [{ label, text, title }].
  */
 export function createPanel(host, model, act, { links = null, facts = null, later = false, isBlock = null } = {}) {
   let tab = 'parts';
