@@ -53,7 +53,7 @@ export function createPanel(host, model, act, { links = null } = {}) {
   /** A press on a row walks through its parts. */
   const nextOf = (group) => { const i = group.findIndex((p) => p.ref === chosen.part?.ref); return group[(i + 1) % group.length].ref; };
   const netRow = (n) => h('div', { class: 'bdv-row is-net', data: { net: n.name } },
-    button({ class: 'bdv-main-row', tabindex: -1, title: n.name, on: { click: () => act.select({ net: n.name }) } }, h('span', {}, netText(n.name)), h('small', { text: count(n.pads.length, 'pad') })));
+    button({ class: 'bdv-main-row', tabindex: -1, title: n.name, on: { click: () => act.select({ net: n.name }) } }, h('span', {}, netText(n.name)), h('small', { text: count(n.padCount, 'pad') })));
 
   function draw() {
     const rows = [];
@@ -148,7 +148,7 @@ export function createPanel(host, model, act, { links = null } = {}) {
     ];
   }
   function netCard(n) {
-    const facts = [count(n.pads.length, 'pad'), n.vias.length && count(n.vias.length, 'via'), n.length > 0.05 && `${n.length.toFixed(1)} mm of trace`, model.layers.filter((l) => n.layers.has(l)).map((l) => layerName(model.layers, l)).join(', ')].filter(Boolean);
+    const facts = [count(n.padCount, 'pad'), n.vias.length && count(n.vias.length, 'via'), n.length > 0.05 && `${n.length.toFixed(1)} mm of trace`, model.layers.filter((l) => n.layers.has(l)).map((l) => layerName(model.layers, l)).join(', ')].filter(Boolean);
     const to = goesTo(n.name);
     return [head(h('span', {}, netText(n.name))), h('p', { text: facts.join(' · ') }), extra({ net: n.name }), to.length ? [h('h3', { text: 'Goes to' }), chips(folded(to))] : null];
   }

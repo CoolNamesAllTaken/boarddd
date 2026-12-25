@@ -152,7 +152,7 @@ export function createBoardView(host, options = {}) {
       pressed(node, on);
       return node;
     };
-    const faceColors = { copper: '#d9a93e', holes: '#15181b', mask: '#3d8b5a', silk: '#ffffff', paste: '#aab4bd', pin1: '#ff3ea5', names: '#ffffff' };
+    const faceColors = { copper: '#d9a93e', holes: '#6b747d', mask: '#3d8b5a', silk: '#ffffff', paste: '#aab4bd', pin1: '#ff3ea5', names: '#ffffff' };
     const plain = (key) => one(key, SWITCH_NAMES[key], S.show[key], faceColors[key], () => set({ show: { [key]: !S.show[key] } }), FACE_LAYERS.includes(key) && key !== 'holes' ? data.faces[S.side].missing[key] ?? '' : '');
     const focus = pop.contains(document.activeElement) ? document.activeElement.dataset.switch : null;
     const drawn = S.look === 'xray'

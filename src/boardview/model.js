@@ -121,7 +121,7 @@ export function boardModel(data) {
   // --- nets
   const nets = new Map();
   const net = (name) => {
-    if (!nets.has(name)) nets.set(name, { name, label: netLabel(name), pads: [], tracks: [], vias: [], zones: [], layers: new Set(), length: 0, bounds: null, unconnected: unconnected(name) });
+    if (!nets.has(name)) nets.set(name, { name, label: netLabel(name), pads: [], tracks: [], vias: [], zones: [], layers: new Set(), padCount: 0, length: 0, bounds: null, unconnected: unconnected(name) });
     return nets.get(name);
   };
   for (const p of copper?.pads ?? []) if (p.net) { const n = net(p.net); n.pads.push(p); for (const l of p.layers) n.layers.add(l); }
@@ -135,6 +135,8 @@ export function boardModel(data) {
   }
   for (const v of copper?.vias ?? []) if (v.net) net(v.net).vias.push(v);
   for (const z of copper?.zones ?? []) if (z.net) { const n = net(z.net); n.zones.push(z); n.layers.add(z.layer); }
+  // a pad as a person counts them: a through-hole pad drawn on every layer, or a thermal pad with its vias, is one
+  for (const n of nets.values()) n.padCount = new Set(n.pads.map((p, i) => (p.ref ? `${p.ref}|${p.number}` : i))).size;
   const netList = [...nets.values()].sort((a, b) => (a.unconnected - b.unconnected) || natural(a.label, b.label));
 
   function netBounds(name) {

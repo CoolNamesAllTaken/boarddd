@@ -75,7 +75,7 @@ export function createMarks(stage, model, state) {
       const seen = visibleBounds(ctx.view, ctx.width, ctx.height);
       if (p.bounds.maxX < seen.minX || p.bounds.minX > seen.maxX || p.bounds.maxY < seen.minY || p.bounds.minY > seen.maxY) return;
       const words = `${p.ref}  ${p.value}`.trim().slice(0, 28);
-      const w = words.length * 7.7 + 14;
+      const w = [...words].reduce((s, c) => s + (/[A-Z0-9]/.test(c) ? 9.4 : 7.4), 14);
       const xs = ring.map((q) => q[0]);
       const ys = ring.map((q) => q[1]);
       const [top, low] = [Math.min(...ys), Math.max(...ys)];

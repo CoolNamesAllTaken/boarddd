@@ -101,6 +101,8 @@ export declare function partCorners(part: Pick<BoardPart, 'box' | 'x' | 'y' | 'r
 export type ModelPart = Omit<BoardPart, 'pin1' | 'polar'> & { pin1: Point | null; polar: boolean; bounds: Bounds | null; ring: Point[] | null };
 export type ModelNet = {
   name: string; label: string; pads: CopperPad[]; tracks: Track[]; vias: Via[]; zones: Zone[]; layers: Set<string>;
+  /** Pads as a person counts them: one per part and number. */
+  padCount: number;
   /** Millimeters of track. */
   length: number; bounds: Bounds | null;
   /** KiCad's name for a pin that goes nowhere. */

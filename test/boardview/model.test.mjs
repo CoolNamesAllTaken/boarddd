@@ -49,6 +49,7 @@ test('a net: its pads, tracks, vias, layers and length, and where it goes', () =
   assert.deepEqual(small.goesTo('/A').map((g) => [g.ref, g.numbers]), [['D1', ['1']], ['U1', ['1']]]);
   assert.deepEqual(small.goesTo('GND').map((g) => [g.ref, g.numbers]), [['D1', ['2']], ['U1', ['2', '10']]]);
   assert.deepEqual(small.goesTo('nothing'), []);
+  assert.equal(small.net('GND').padCount, 3, 'U1 pad 2 is there twice');
   assert.deepEqual(small.netBounds('/A'), { minX: 4.5, maxX: 25.5, minY: 4.5, maxY: 15 });
   const gnd = model.goesTo('GND');
   assert.ok(gnd.length > 20 && gnd.every((g) => g.numbers.length));
