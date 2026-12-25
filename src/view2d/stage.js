@@ -106,7 +106,7 @@ export function createStage(container, options = {}) {
   function makeSlot(pane, spec, old) {
     const content = spec?.content ?? null;
     const reuse = content && old.find((s) => s.content === content && !s.taken);
-    const slot = reuse || { content, base: null, detail: null, info: null, gen: 0 };
+    const slot = reuse || { content, base: null, detail: null, info: null, gen: 0, stale: false };
     if (reuse) reuse.taken = true;
     slot.el = el('div', `bd2-slot${spec?.className ? ` ${spec.className}` : ''}`, pane.layersEl);
     for (const t of [slot.base, slot.detail]) if (t) slot.el.append(t.canvas);
@@ -157,10 +157,22 @@ export function createStage(container, options = {}) {
     settle(0);
   }
 
-  /** Change one layer's opacity / clip without re-rendering (onion, swipe). */
-  function setLayer(paneIndex, layerIndex, { opacity, clip } = {}) {
+  /**
+   * Change one layer: its opacity / clip without re-rendering (onion, swipe), or its content, the pane and the other
+   * layers untouched. The old picture stays until the new one is drawn; `content: null` clears the layer at once.
+   */
+  function setLayer(paneIndex, layerIndex, { opacity, clip, content } = {}) {
     const slot = panes[paneIndex]?.slots[layerIndex];
     if (!slot) return;
+    if (content !== undefined && content !== slot.content) {
+      slot.content = content;
+      slot.gen++;
+      slot.failed = false;
+      slot.info = null;
+      slot.stale = !!content;
+      if (!content) { slot.base?.canvas.remove(); slot.detail?.canvas.remove(); slot.base = slot.detail = null; }
+      settle(0);
+    }
     if (opacity !== undefined) slot.opacity = opacity;
     if (clip !== undefined) slot.clip = clip;
     styleSlot(slot);
@@ -295,8 +307,9 @@ export function createStage(container, options = {}) {
     try {
       out = await renderContent(slot.content, job, getRenderer);
     } catch (error) {
+      if (gen !== slot.gen) return; // other content by now
+      slot.failed = true; // before anyone hears of it: they may put other content there
       emit('error', { error, pane: paneIndex, layer: layerIndex, content: slot.content });
-      slot.failed = true;
       return;
     }
     stats.renders++;
@@ -308,6 +321,7 @@ export function createStage(container, options = {}) {
     if (kind === 'base') {
       slot.base?.canvas.remove();
       slot.base = tile;
+      if (slot.stale) { slot.stale = false; slot.detail?.canvas.remove(); slot.detail = null; } // the old content's
       slot.el.prepend(tile.canvas);
       slot.info = out.info;
     } else {
@@ -331,18 +345,18 @@ export function createStage(container, options = {}) {
       // a tile at screen resolution that a fractional pan or a flip moved off the pixel grid
       const offGrid = (t) => opt.pixelSnap && atScreenRes(t.r) && !onGrid(t, pw, ph);
       for (const [li, slot] of pane.slots.entries()) {
-        if (slot.dead || slot.failed) continue;
+        if (slot.dead || slot.failed || !slot.content) continue;
         const area = contentRect(slot.content) || bounds;
         if (!area) continue;
         const rmax = budgetScale(area.maxX - area.minX, area.maxY - area.minY, opt);
         const baseR = Math.min(want, rmax);
-        if (!slot.base || offBy(slot.base.r, baseR) || offGrid(slot.base)) jobs.push({ slot, area, r: baseR, pane: pane.index, layer: li, kind: 'base' });
+        if (!slot.base || slot.stale || offBy(slot.base.r, baseR) || offGrid(slot.base)) jobs.push({ slot, area, r: baseR, pane: pane.index, layer: li, kind: 'base' });
         if (want <= rmax * 1.15) continue;
         const now = intersect(visible, area);
         const zone = intersect(grow(visible, 0.25), area);
         if (!now || !zone) continue;
         const detailR = Math.min(want, budgetScale(zone.maxX - zone.minX, zone.maxY - zone.minY, opt));
-        if (!slot.detail || !contains(slot.detail.rect, now) || offBy(slot.detail.r, detailR) || offGrid(slot.detail)) jobs.push({ slot, area: zone, r: detailR, pane: pane.index, layer: li, kind: 'detail' });
+        if (!slot.detail || slot.stale || !contains(slot.detail.rect, now) || offBy(slot.detail.r, detailR) || offGrid(slot.detail)) jobs.push({ slot, area: zone, r: detailR, pane: pane.index, layer: li, kind: 'detail' });
       }
     }
     return jobs;
@@ -534,7 +548,7 @@ export function createStage(container, options = {}) {
     /** World bounds to fit and to rasterise content over; keeps the view unless it is the fitted one. */
     setBounds(b) {
       bounds = b;
-      for (const p of panes) for (const s of p.slots) { s.gen++; s.failed = false; s.base?.canvas.remove(); s.detail?.canvas.remove(); s.base = s.detail = null; }
+      for (const p of panes) for (const s of p.slots) { s.gen++; s.failed = false; s.base?.canvas.remove(); s.detail?.canvas.remove(); s.base = s.detail = null; s.stale = false; }
       if (autoFit) fitNow(); else requestFrame();
       settle(0);
     },

@@ -2,7 +2,7 @@ import { dropEmptyTools, withoutEmptyTools } from "../../../src/gerber/drills.js
 
 const DEV_WASM_MODULE_PATH = "../../wasm/pkg/wasm_gerber_processor.js";
 
-export const DEFAULT_WASM_MODULE_URLS = [
+export const defaultWasmModuleUrls = () => [
   new URL("./wasm/wasm_gerber_processor.js", import.meta.url),
   new URL(getDevWasmModulePath(), import.meta.url),
 ];
@@ -408,7 +408,7 @@ export async function loadWasmJsModule(rendererOptions, options = {}) {
 
   const wasmModuleUrls = rendererOptions.wasmModuleUrl
     ? [normalizeUrl(rendererOptions.wasmModuleUrl)]
-    : DEFAULT_WASM_MODULE_URLS;
+    : defaultWasmModuleUrls();
   const errors = [];
 
   for (const wasmModuleUrl of wasmModuleUrls) {

@@ -15,7 +15,8 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${PORT}/`,
     viewport: { width: 1000, height: 700 },
-    launchOptions: { args },
+    browserName: process.env.PW_BROWSER || 'chromium',   // PW_BROWSER=webkit|firefox: the same tests there
+    launchOptions: { args: process.env.PW_BROWSER ? [] : args, executablePath: process.env.PW_EXECUTABLE || undefined },
   },
   webServer: { command: `node scripts/serve.mjs ${PORT}`, url: `http://127.0.0.1:${PORT}/package.json`, reuseExistingServer: !process.env.CI },
 });

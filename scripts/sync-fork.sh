@@ -27,6 +27,11 @@ cp "$tmp/$pkg/index.js" "$tmp/$pkg/shared.js" "$tmp/$pkg/index.d.ts" "$new/core/
 # shared.js imports the fork's drills.js, which lives in boarddd's src/gerber/ now.
 grep -q 'from "./drills.js"' "$new/core/shared.js"
 sed -i 's#from "./drills.js"#from "../../../src/gerber/drills.js"#' "$new/core/shared.js"
+# The renderer's own wasm address is worked out when it is needed, not on import: a bundle in one classic script (a closed
+# frame) has no import.meta.url, and hands the module in (wasmModule).
+grep -q '^export const DEFAULT_WASM_MODULE_URLS = \[' "$new/core/shared.js"
+sed -i -e 's#^export const DEFAULT_WASM_MODULE_URLS = \[#export const defaultWasmModuleUrls = () => [#' \
+  -e 's#: DEFAULT_WASM_MODULE_URLS;#: defaultWasmModuleUrls();#' "$new/core/shared.js"
 cp -r "$tmp/wasm/." "$new/crate/"
 rm -rf "$new/crate/pkg" "$new/crate/target"
 cp "$tmp/rust-toolchain.toml" "$new/crate/"
@@ -46,7 +51,7 @@ https://github.com/CoolNamesAllTaken/wasm-gerber-viewer at \`$commit\` (FORK_COM
 **Generated; do not edit**: refresh with \`bash scripts/sync-fork.sh\`, then \`bash scripts/build-wasm.sh\`.
 
 - \`core/\`: \`$pkg/{index.js, shared.js, index.d.ts}\`; shared.js's \`./drills.js\` import points at
-  \`src/gerber/drills.js\`.
+  \`src/gerber/drills.js\`, and its default wasm addresses are worked out when needed (\`defaultWasmModuleUrls()\`).
 - \`core/wasm/\`: \`wasm_gerber_processor.js\` + \`_bg.wasm\` built from \`crate/\` by scripts/build-wasm.sh;
   BUILD.json records the source hash and toolchain (CI checks it).
 - \`crate/\`: the fork's \`wasm/\` Rust crate (wasm_gerber_processor) and \`rust-toolchain.toml\`.

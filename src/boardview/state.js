@@ -1,0 +1,51 @@
+// boarddd/boardview: what a viewer shows, as short strings a page keeps in its own address: a link opens the same part,
+// pad or net, on the same side. Pure. The viewer itself stores nothing.
+//
+//   part=U1  pad=33   the part, one of its pads
+//   net=/SPI_MISO     a net on its own
+//   side=bottom       absent: the top
+//   look=xray         absent: the real board
+//   on=F.Cu,B.Cu      X-ray: the copper layers on show; absent: every one; -: none
+//   off=mask,silk     what is switched off (FACE_LAYERS, pin1); paste, names: `with=paste,names`
+//   z=cx,cy,w         the area on show (view2d formatRegion); absent: the whole board
+import { formatRegion, parseRegion } from '../view2d/viewstate.js';
+
+export const LINK_KEYS = Object.freeze(['part', 'pad', 'net', 'side', 'look', 'on', 'off', 'with', 'z']);
+/** What can be switched, and whether it is on at first. */
+export const SWITCHES = Object.freeze({ copper: true, holes: true, mask: true, silk: true, paste: false, pin1: true, names: false });
+
+const text = (v) => (typeof v === 'string' && v && v.length <= 300 ? v : null);
+const words = (v) => (text(v) ? v.split(',').map((w) => w.trim()).filter(Boolean) : null);
+
+/** A state as { key: string }, only what differs from a freshly opened board. */
+export function formatBoardState(s = {}) {
+  const out = {};
+  if (s.part) { out.part = s.part; if (s.pad) out.pad = String(s.pad); } else if (s.net) out.net = s.net;
+  if (s.side === 'bottom') out.side = 'bottom';
+  if (s.look === 'xray') out.look = 'xray';
+  if (Array.isArray(s.layers)) out.on = s.layers.join(',') || '-';
+  const off = Object.keys(SWITCHES).filter((k) => SWITCHES[k] && s.show?.[k] === false);
+  const extra = Object.keys(SWITCHES).filter((k) => !SWITCHES[k] && s.show?.[k] === true);
+  if (off.length) out.off = off.join(',');
+  if (extra.length) out.with = extra.join(',');
+  const z = formatRegion(s.region);
+  if (z) out.z = z;
+  return out;
+}
+
+/** The state in a link's parameters (URLSearchParams or an object); what it doesn't know or can't read is left out. */
+export function parseBoardState(params) {
+  const get = (key) => (typeof params?.get === 'function' ? params.get(key) : params?.[key]) ?? null;
+  const show = {};
+  for (const k of words(get('off')) ?? []) if (SWITCHES[k] === true) show[k] = false;
+  for (const k of words(get('with')) ?? []) if (SWITCHES[k] === false) show[k] = true;
+  const part = text(get('part'));
+  return {
+    part, pad: part ? text(get('pad')) : null, net: part ? null : text(get('net')),
+    side: get('side') === 'bottom' ? 'bottom' : 'top',
+    look: get('look') === 'xray' ? 'xray' : 'real',
+    layers: get('on') === '-' ? [] : words(get('on')),
+    show,
+    region: parseRegion(get('z')),
+  };
+}

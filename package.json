@@ -38,6 +38,11 @@
       "types": "./src/view2d/index.d.ts",
       "default": "./src/view2d/index.js"
     },
+    "./boardview": {
+      "types": "./src/boardview/index.d.ts",
+      "default": "./src/boardview/index.js"
+    },
+    "./boardview/frame.js": "./src/boardview/frame.js",
     "./model": {
       "types": "./src/model/index.d.ts",
       "default": "./src/model/index.js"
@@ -81,7 +86,7 @@
     "test": "node --test \"test/**/*.test.mjs\"",
     "test:browser": "playwright test",
     "serve": "node scripts/serve.mjs",
-    "typecheck": "tsc --noEmit --lib es2022,dom --moduleResolution bundler --module esnext src/geom/index.d.ts src/board/index.d.ts src/footprint/index.d.ts src/models/index.d.ts src/scene/index.d.ts src/model/index.d.ts src/gerber/index.d.ts src/view2d/index.d.ts src/impedance/index.d.ts src/copper/index.d.ts src/nets/index.d.ts src/impedance/ui/index.d.ts && tsc -p test/types/tsconfig.json",
+    "typecheck": "tsc --noEmit --lib es2022,dom --moduleResolution bundler --module esnext src/geom/index.d.ts src/board/index.d.ts src/footprint/index.d.ts src/models/index.d.ts src/scene/index.d.ts src/model/index.d.ts src/gerber/index.d.ts src/view2d/index.d.ts src/impedance/index.d.ts src/copper/index.d.ts src/nets/index.d.ts src/impedance/ui/index.d.ts src/boardview/index.d.ts && tsc -p test/types/tsconfig.json",
     "build:wasm": "bash scripts/build-wasm.sh",
     "check:wasm": "bash scripts/build-wasm.sh --check"
   },
