@@ -223,7 +223,7 @@ export type SolidView = {
   setTheme(theme: 'light' | 'dark'): void;
   /** Whether a part stands there as a plain block, for want of a model. */
   isBlock(ref: string): boolean;
-  /** `covers`: parts over most of the board (a shield, a lid), shown only when switched on or chosen. */
+  /** `bodies`: parts with a model, `blocks`: those shown as a plain block. `covers`: parts over most of the board (a shield, a lid), shown only when switched on or chosen. */
   report(): { bodies: number; blocks: number; covers: string[]; method: string; unmatched: string[] };
   destroy(): void;
 };

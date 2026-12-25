@@ -90,7 +90,8 @@ const view = createBoardView(host, {
 - The board is a solid with its real faces (the same `facePicture()`), its holes open. Parts are matched to the model's bodies
   by name, else by place (`boarddd/models`); `view.solid.report()` says how many. The model's own board is not shown.
 - A part without a body gets a plain gray block, as large as its box and as high as its `height_mm`, and its card says "size only,
-  not a model": it never looks like a real part. Without a height there is none: the chosen part is marked on the board itself.
+  not a model": it never looks like a real part. So does a body whose node in the model says `extras: { size_only: true }`: a box
+  a server put in for want of a shape. Without a height there is none: the chosen part is marked on the board itself.
 - A body over more than half of the board (a shield, a lid) would hide everything: it has a switch of its own, off at first,
   and is seen through when it is chosen.
 - A press on a body chooses the part, one on a face the pad, trace or area there. A net glows on every layer in the X-ray;

@@ -97,6 +97,36 @@ test('a net on every layer; the layers come apart, and a press goes through to t
   expect((await state(page)).net ?? await page.evaluate(() => view.model.pad(view.getState().part, view.getState().pad)?.net)).toBe(track.net);
 });
 
+test('a box the model puts in for want of a shape is a plain block too, and the card says so', async ({ page }) => {
+  await open(page);
+  const seen = await page.evaluate(async () => {
+    const old = new Uint8Array(await (await fetch('/examples/data/royalblue54L_feather/board.glb')).arrayBuffer());
+    const size = new DataView(old.buffer, old.byteOffset).getUint32(12, true);
+    const doc = JSON.parse(new TextDecoder().decode(old.subarray(20, 20 + size)));
+    for (const node of doc.nodes) if (node.name === 'U1') node.extras = { ...node.extras, size_only: true };
+    let text = JSON.stringify(doc);
+    text += ' '.repeat((4 - (new TextEncoder().encode(text).length % 4)) % 4);
+    const json = new TextEncoder().encode(text);
+    const made = new Uint8Array(20 + json.length + old.length - 20 - size);
+    made.set(old.subarray(0, 20));
+    made.set(json, 20);
+    made.set(old.subarray(20 + size), 20 + json.length);
+    new DataView(made.buffer).setUint32(8, made.length, true);
+    new DataView(made.buffer).setUint32(12, json.length, true);
+    await open_({ models: { glb: made.buffer }, state: { dim: '3d' } });
+    const colors = (ref) => { const found = new Set(); view.solid.viewer.content.traverse((o) => { if (o.isMesh && o.userData.ref === ref) found.add(o.material.color.getHexString()); }); return [...found]; };
+    return { report: view.solid.report(), u1: colors('U1'), c1: colors('C1'), block: ['U1', 'C1'].map((ref) => view.solid.isBlock(ref)) };
+  });
+  expect(seen.report).toMatchObject({ bodies: 10, blocks: 1 });
+  expect(seen.block).toEqual([true, false]);
+  expect(seen.u1).toEqual(['a3a8ae']);
+  expect(seen.c1).not.toContain('a3a8ae');
+  await page.evaluate(() => view.select({ part: 'U1' }));
+  await expect(page.locator('.bdv-card')).toContainText('size only, not a model');
+  await page.evaluate(() => view.select({ part: 'C1' }));
+  await expect(page.locator('.bdv-card')).not.toContainText('not a model');
+});
+
 test('no model: blocks of the height the list gives, nothing where there is none', async ({ page }) => {
   await open(page);
   const r = await page.evaluate(async () => {
