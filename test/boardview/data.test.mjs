@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { boardData, boardFromGerbers, partCorners, readBoardZip } from '../../src/boardview/data.js';
 import { boardZip, fab, royalBlue, zip } from './helper.mjs';
 
@@ -33,6 +34,16 @@ test('Gerbers without X2 attributes: a picture and copper, and it says that ther
   assert.equal(Math.round((d.bounds.maxX - d.bounds.minX) * 100) / 100, 58.42);
 });
 
+test('a drawing sheet on the outline layer, no job file and no holes: the pads tell the board', () => {
+  const files = fab().filter((f) => !/\.drl$/.test(f.name));
+  const sheet = readFileSync(new URL('../../fixtures/generated/outline/sheet/RoyalBlue54L-Feather-Edge_Cuts.gbr', import.meta.url), 'utf8');
+  // without the attribute that names the board's own strokes, as other tools write it
+  files[0] = { ...files[0], text: sheet.replace(/%TA\.AperFunction,Profile\*%/g, '') };
+  const d = boardFromGerbers(files);
+  assert.equal(d.holes.length, 0);
+  assert.equal(Math.round((d.bounds.maxX - d.bounds.minX) * 100) / 100, 58.42);
+});
+
 test('a board file opens to the same data', async () => {
   const d = royalBlue();
   const again = await readBoardZip(boardZip());
@@ -43,6 +54,16 @@ test('a board file opens to the same data', async () => {
   assert.equal(again.copper.pads.length, d.copper.pads.length);
   const buffer = await readBoardZip(boardZip().buffer);
   assert.equal(buffer.name, 'RoyalBlue54L Feather');
+});
+
+test('why something is missing is said in the server\'s words', async () => {
+  const d = royalBlue();
+  const board = { outline: d.outline, holes: d.holes, missing: { 'top/silk.gbr': 'The top silkscreen file is empty', 'nets.json': 'No nets could be read from the files', 'bottom/mask.gbr': 7 } };
+  const seen = await readBoardZip(zip({ 'board.json': JSON.stringify(board), 'top/copper.gbr': d.faces.top.layers.copper }));
+  assert.equal(seen.faces.top.missing.silk, 'The top silkscreen file is empty');
+  assert.equal(seen.missing.nets, 'No nets could be read from the files');
+  assert.equal(seen.faces.bottom.missing.mask, 'No soldermask in the files', 'no words: ours');
+  assert.equal(seen.faces.top.missing.copper, undefined);
 });
 
 test('a file that is no board file, or a broken one, says so', async () => {

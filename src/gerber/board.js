@@ -31,7 +31,7 @@ import { boardPalette, toHexColor } from "./palette.js";
 import { flattenOnto } from "./raster.js";
 import { hasGeometry, profileOnly, withoutProfile } from "./layers.js";
 import { parseExcellon } from "./drills.js";
-import { boardOutline, gerberExtents, outlineContours, pickBoard, ringsToGerber } from "./outline.js";
+import { boardOutline, flashPoints, gerberExtents, outlineContours, pickBoard, ringsToGerber } from "./outline.js";
 
 /** The layer roles of one face, in the order they are drawn. */
 export const FACE_ROLES = Object.freeze(["copper", "mask", "silk", "paste"]);
@@ -61,15 +61,15 @@ async function layerText(entry, strip) {
  * renderer's even-odd fill, leaving no board for the mask. The file as given
  * with `outlineRings: false`, or when nothing closes.
  */
-async function outlineText(entry, { outlineRings = true, boardSize = null } = {}, drills = []) {
+async function outlineText(entry, { outlineRings = true, boardSize = null } = {}, face = {}) {
   if (!entry) return null;
   const text = await layerText(entry, false);
   if (!hasGeometry(text.source)) return null;
   if (outlineRings === false) return text;
   const source = profileOnly(text.source);
   const contours = outlineContours(source);
-  // without the board's size, its holes tell it from a drawing sheet that carries no Profile attribute
-  const how = boardSize ?? (contours.length > 1 ? { around: await drilledAt(drills) } : {});
+  // without the board's size, its pads and holes can tell it from a drawing sheet that carries no Profile attribute
+  const how = boardSize ?? (contours.length > 1 ? { around: await onBoard(face) } : {});
   const board = pickBoard(contours, how);
   const extents = board && gerberExtents(source);
   if (!board || !extents) return { source, name: text.name };
@@ -82,10 +82,10 @@ async function outlineText(entry, { outlineRings = true, boardSize = null } = {}
   return { source: ringsToGerber([shape.outer, ...shape.holes]), name: text.name };
 }
 
-/** Where a board is drilled: points that lie on it. */
-async function drilledAt(drills) {
-  const points = [];
-  for (const drill of drills) {
+/** The pads and holes of a face; none without pads: holes alone don't say which loop is the board. */
+async function onBoard({ copper = null, drills = [] }) {
+  const points = copper ? flashPoints(await sourceToText(unwrap(copper).source)) : [];
+  for (const drill of points.length ? drills : []) {
     const text = await sourceToText(unwrap(drill).source);
     if (!text.startsWith("%ODB++LAYER%")) for (const hole of parseExcellon(text)) points.push([hole.x, hole.y]);
   }
@@ -182,7 +182,7 @@ export async function addBoardLayers(renderer, board, options = {}) {
     const text = await layerText(entry, stripIt);
     return hasGeometry(text.source) ? text : null;
   };
-  const outline = await outlineText(face.outline, options, face.drills);
+  const outline = await outlineText(face.outline, options, face);
   const copper = await load(face.copper, strip);
   const maskText = face.mask ? await layerText(face.mask, strip) : null;
   const mask = maskText && hasGeometry(maskText.source) ? maskText : null;

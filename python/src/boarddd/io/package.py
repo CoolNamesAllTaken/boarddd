@@ -157,8 +157,13 @@ def read_files(files: Mapping[str, bytes], *, name: str | None = None, conventio
     outline_at = len(warnings)
     board.drills = _drills(files, layers, warnings)
     board.components = _components(files, by_kind.get(FabFile.PLACEMENT, []), warnings)
-    # what lies on the board tells it from a drawing sheet on the outline layer when no job file has its size
-    around = [(d.x, d.y) for d in board.drills] or [(c.x, c.y) for c in board.components]
+
+    # Its pads and holes can tell the board from a drawing sheet on the outline layer when no job file has its size;
+    # without pads nothing does: a few holes may all lie in one cutout.
+    def around() -> list[tuple[float, float]]:
+        pads = [p for la in copper if la.format == "gerber" for p in outline.flash_points(_text(files[la.files[0]]))]
+        return [*pads, *((d.x, d.y) for d in board.drills)] if pads else []
+
     about_outline: list[str] = []
     board.outline = _outline(files, layers, gbrjob.board_size(job_text), around, about_outline)
     warnings[outline_at:outline_at] = about_outline
@@ -418,7 +423,8 @@ def _outline(files, layers, size, around, warnings) -> m.Outline | None:
     for layer in edges:
         text = _text(files[layer.files[0]])
         found = outline.contours(text)
-        board = outline.pick_board(found, *(size or (None, None)), around)
+        points = around() if len(found) > 1 and not size else None  # read only where there is something to choose
+        board = outline.pick_board(found, *(size or (None, None)), points)
         if board is None:
             continue
         if len(edges) > 1:

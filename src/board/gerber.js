@@ -63,7 +63,10 @@ export function readFabFiles(gerber, files, board = {}) {
   let outline = null;
   if (edge) {
     const size = board.size_mm;
-    const around = drills.flatMap((d) => d.holes.map((h) => [h.x, h.y])); // without a size: the holes tell the board from a plotted sheet
+    // without a size: the pads and holes can tell the board from a plotted sheet (another implementation may not know how)
+    const copper = [grouped.top?.copper, grouped.bottom?.copper].filter((c) => typeof c?.source === 'string');
+    const pads = copper.flatMap((c) => (gerber.flashPoints || builtin.flashPoints)(c.source));
+    const around = pads.length ? [...pads, ...drills.flatMap((d) => d.holes.map((h) => [h.x, h.y]))] : [];
     const o = gerber.boardOutline(edge, size ? { width: size[0], height: size[1], around } : { around });
     if (o?.outer?.length >= 3) outline = { board: o.outer, cutouts: o.holes || [], approximate: false };
   }

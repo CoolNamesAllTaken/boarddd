@@ -130,6 +130,17 @@ test('a link opens what it names; what the board does not have is said', async (
   await open(page, { part: 'U2', pad: '3', look: 'xray', off: 'silk' });
   expect(await state(page)).toMatchObject({ part: 'U2', pad: '3', look: 'xray' });
   expect(await page.evaluate(() => view.link())).toMatchObject({ part: 'U2', pad: '3', look: 'xray', off: 'silk' });
+  // a part on the bottom opens from below; seen through from the top, the link says so and opens the same way
+  await page.evaluate(async () => { const parts = data.parts.map((p) => (p.ref === 'J8' ? { ...p, side: 'bottom' } : p)); await open_({ data: { ...data, parts } }); });
+  await page.evaluate(() => view.setState(boardview.parseBoardState({ part: 'J8' })));
+  expect(await state(page)).toMatchObject({ part: 'J8', side: 'bottom' });
+  await page.getByRole('button', { name: 'Top side' }).click();
+  const through = await page.evaluate(() => view.link());
+  expect(through).toMatchObject({ part: 'J8', side: 'top' });
+  await page.evaluate((l) => { view.setState(boardview.parseBoardState({ side: 'bottom' })); view.setState(boardview.parseBoardState(l)); }, through);
+  expect(await state(page)).toMatchObject({ part: 'J8', side: 'top' });
+  await page.evaluate(() => { view.setState({ side: 'bottom' }); view.setState(boardview.parseBoardState({ net: 'GND' })); });
+  expect((await state(page)).side).toBe('top');
   await page.evaluate(() => view.setState(boardview.parseBoardState({ part: 'U999' })));
   await expect(page.locator('.bdv-tag')).toHaveText('U999 is not on this board');
   await page.evaluate(() => view.setState(boardview.parseBoardState({ part: 'U2', pad: '999' })));
@@ -214,12 +225,65 @@ test('names from a file are text, never markup; a card may carry links', async (
     await window.open_({ data: d, links: (item) => (item.part ? [{ id: 'record', label: 'Part' }, { label: 'Sheet', href: '/x.pdf' }] : null) });
     view.select({ part: evil, pad: '1' });
   });
+  // facts a page adds: text too, an empty one left out, asked again on refresh()
+  await page.evaluate(async () => {
+    const d = view.model.data;
+    let where = '';
+    await window.open_({ data: d, facts: (item) => (item.part ? [{ label: 'Place', text: where, title: 'In stock' }, { label: 'Placed', text: '<b>by hand</b>' }] : null), links: (item) => (item.part ? [{ id: 'record', label: 'Part' }, { label: 'Sheet', href: '/x.pdf' }] : null) });
+    view.select({ part: d.parts[0].ref, pad: '1' });
+    window.place = (text) => { where = text; view.refresh(); };
+  });
+  await expect(page.locator('.bdv-facts')).toContainText('<b>by hand</b>');
+  await expect(page.locator('.bdv-facts dt', { hasText: /^Place$/ })).toHaveCount(0);
+  await page.evaluate(() => place('Shelf A › Box 3'));
+  await expect(page.locator('.bdv-facts dd', { hasText: 'Shelf A › Box 3' })).toHaveAttribute('title', 'In stock');
   await expect(page.locator('.bdv-card h2')).toContainText('<img');
   expect(await page.locator('.bdv img').count()).toBe(0);
   expect(await page.evaluate(() => window.hacked)).toBeUndefined();
   await page.getByRole('button', { name: 'Part', exact: true }).click();
   expect((await page.evaluate(() => said.filter((s) => s.name === 'follow'))).at(-1)).toMatchObject({ id: 'record', item: { mpn: 'M1' } });
   await expect(page.getByRole('link', { name: 'Sheet' })).toHaveAttribute('rel', 'noopener');
+});
+
+test('a page with styles of its own (Bootstrap and the like) does not reach into the viewer', async ({ page }) => {
+  await open(page);
+  const look = () => page.evaluate(() => { const of = (q, ...keys) => { const c = getComputedStyle(document.querySelector(q)); return keys.map((k) => c[k]); };
+    return [of('.bdv-find input', 'borderTopWidth', 'paddingLeft', 'backgroundColor', 'boxShadow'), of('.bdv-facts dt', 'fontWeight'), of('.bdv-facts dd', 'marginBottom', 'whiteSpace'), of('.bdv-card h2', 'marginBottom', 'fontSize')]; });
+  await page.evaluate(() => view.select({ part: 'U2' }));
+  const before = await look();
+  await page.addStyleTag({ content: 'dt { font-weight: 700; } dd { margin-bottom: .5rem; margin-left: 0; } h2 { margin-bottom: .5rem; font-size: 2rem; } input[type=search], input:not([class]):not([type=checkbox]):not([type=radio]):not([type=file]) { border: 1px solid red; padding: 6px 12px; background: pink; box-shadow: 0 0 3px red; border-radius: 6px; }' });
+  expect(await look()).toEqual(before);
+});
+
+test('turned over, the old side is gone at once; the shape of the board stands until the new one is drawn', async ({ page }) => {
+  await open(page);
+  const r = await page.evaluate(async () => {
+    const pad = view.model.pad('C1', '1').at;
+    const at = () => { const c = view.stage.capture(); const [px, py] = view.stage.toScreen(...pad); return [...c.getContext('2d').getImageData(Math.round(px), Math.round(py), 1, 1).data].slice(0, 3); };
+    const gold = at();
+    view.setState({ side: 'bottom' });
+    const between = at();
+    await view.ready();
+    return { gold, between, after: at(), pictures: view.stage.stats().tiles[0].filter((t) => t.base).length };
+  });
+  expect(r.gold[0]).toBeGreaterThan(r.gold[2] + 60);
+  expect(r.between[2]).toBeGreaterThan(r.between[0] + 40); // the blue mask's color, no pad of the top
+  expect(r.pictures).toBeGreaterThan(1);
+});
+
+test('a slot in a pad is open in the X-ray, as a round hole is', async ({ page }) => {
+  await open(page, { look: 'xray', off: 'silk,pin1' });
+  const at = await page.evaluate(() => { const s = data.holes.find((h) => h.x2 != null && h.plated && !h.filled); return [(s.x + s.x2) / 2, (s.y + s.y2) / 2]; });
+  await page.evaluate(([cx, cy]) => view.stage.setView({ cx, cy, s: 80 }), at);
+  const [r, g, b] = await color(page, ...at);
+  expect(Math.max(r, g, b)).toBeLessThan(30);
+});
+
+test('links or facts that are no list cost the card nothing', async ({ page }) => {
+  const errors = await open(page);
+  await page.evaluate(async () => { await open_({ links: () => 'no list', facts: () => ({ label: 'x' }) }); view.select({ part: 'U2' }); });
+  await expect(page.locator('.bdv-card h2')).toContainText('U2');
+  expect(errors).toEqual([]);
 });
 
 test('a destroyed viewer leaves nothing behind', async ({ page }) => {
@@ -282,6 +346,42 @@ test.describe('fingers', () => {
   });
 });
 
+test('the nets can come later: faces, parts and pin 1 at once, what needs the nets asks for them with its link', async ({ page }) => {
+  const errors = await open(page);
+  const light = (state) => page.evaluate(async (st) => {
+    window.said.length = 0;
+    const d = boardview.boardData({ ...data, top: data.faces.top, bottom: data.faces.bottom, copper: null, parts: data.parts.map((p) => {
+      // as a server writes them: each with its own frame, pin 1 and pads
+      const { bounds: b, pin1 } = window.full.part(p.ref);
+      return { ...p, rotation: 0, pin1, box: b && [b.minX - p.x, b.minY - p.y, b.maxX - p.x, b.maxY - p.y], pads: Object.fromEntries(window.full.pads(p.ref).map((q) => [q.number, q.net])) };
+    }) });
+    await open_({ data: d, later: ['nets'], state: st && boardview.parseBoardState(st) });
+  }, state);
+  const asked = () => page.evaluate(() => said.filter((e) => e.name === 'more').map(({ want, link }) => ({ want, link })));
+  const marks = await page.evaluate(() => { window.full = view.model; return document.querySelectorAll('.bdv-pin1').length; });
+  await light(null);
+  await expect(page.locator('.bdv-pin1')).toHaveCount(marks);
+  await page.getByRole('button', { name: 'Nets', exact: true }).click();
+  await expect(page.locator('.bdv-list')).toHaveText('Not loaded yet');
+  await expect(page.locator('.bdv-tag')).toHaveText('Loading the nets');
+  await expect.poll(() => asked()).toEqual([{ want: 'nets', link: { list: 'nets' } }]);
+  await page.getByRole('button', { name: 'X-ray', exact: true }).click(); // still under way: not asked twice
+  expect((await asked()).length).toBe(1);
+  expect((await state(page)).look).toBe('real');
+  await light(null);
+  await page.locator('.bdv-refs button', { hasText: /^U2$/ }).click();
+  await page.getByRole('button', { name: 'X-ray', exact: true }).click();
+  await expect.poll(() => asked()).toEqual([{ want: 'nets', link: { part: 'U2', look: 'xray' } }]);
+  await light({ net: 'GND', look: 'xray', side: 'bottom' });
+  await expect.poll(() => asked()).toEqual([{ want: 'nets', link: { net: 'GND', look: 'xray', side: 'bottom' } }]);
+  // the whole board with that link: where the press wanted to go
+  await page.evaluate(async (link) => { await open_({ state: boardview.parseBoardState(link) }); }, (await asked())[0].link);
+  expect(await state(page)).toMatchObject({ net: 'GND', look: 'xray', side: 'bottom' });
+  await page.evaluate(async () => { await open_({ state: boardview.parseBoardState({ list: 'nets' }) }); });
+  await expect(page.locator('.bdv-list .is-net').first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('in a closed frame: no network, no origin, the board handed in as bytes', async ({ page }) => {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -298,6 +398,32 @@ test('in a closed frame: no network, no origin, the board handed in as bytes', a
   await expect(frame.locator('.bdv-bar').getByRole('button', { name: 'The real board' })).toHaveAttribute('aria-pressed', 'true');
   await shot(page, 'boardview-frame');
   await frame.getByRole('button', { name: 'Part', exact: true }).click();
+  // a hand in the frame is heard of, at most once a second; after a press the page may have the focus back, not while somebody types
+  // (messages come one after another: once a mark sent last is here, so is all the frame said before)
+  let marks = 0;
+  const count = async (type) => {
+    marks += 1;
+    await frame.locator('body').evaluate((_, n) => parent.postMessage({ boardview: 1, type: `mark${n}` }, '*'), marks);
+    await page.waitForFunction((n) => window.said.some((x) => x.type === `mark${n}`), marks);
+    return page.evaluate((t) => window.said.filter((x) => x.type === t).length, type);
+  };
+  expect(await count('hand')).toBe(1);
+  expect(await count('free')).toBeGreaterThan(0);
+  const forget = () => page.evaluate(() => { window.said = window.said.filter((x) => x.type !== 'free'); });
+  await forget();
+  await frame.locator('.bdv-board').click({ button: 'right' }); // no click event comes of it
+  expect(await count('free')).toBeGreaterThan(0);
+  await page.waitForTimeout(1100);
+  await forget();
+  const hands = await count('hand');
+  await frame.locator('.bdv-find svg').click(); // the magnifier: its label hands the focus to the field, after the click
+  await page.keyboard.type('u');
+  expect(await count('hand')).toBe(hands + 1);
+  expect(await count('free')).toBe(0);
+  await frame.locator('.bdv-find input').click();
+  await page.keyboard.type('2');
+  await expect(frame.locator('.bdv-find input')).toHaveValue('u2');
+  expect(await count('free')).toBe(0);
   await expect.poll(() => last('follow')).toMatchObject({ id: 'record', part: 'U2' });
   await page.evaluate(() => window.tell({ type: 'show', link: { net: 'GND', side: 'bottom' } }));
   await expect.poll(() => last('change')).toMatchObject({ link: { net: 'GND', side: 'bottom' } });

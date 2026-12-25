@@ -5,7 +5,7 @@ import type { FrameBounds } from "../../third_party/wasm-gerber-renderer/core/in
 export type OutlinePoint = [number, number];
 export type OutlineContour = { points: OutlinePoint[]; area: number; bounds: FrameBounds };
 export type BoardOutline = { outer: OutlinePoint[]; holes: OutlinePoint[][]; bounds: FrameBounds };
-/** `around`: points on the board (holes, pads): without a size they tell the board from a plotted drawing sheet. */
+/** `around`: every pad and hole we know: without a size they can tell the board from a plotted drawing sheet. */
 export type OutlineOptions = {
   tolerance?: number;
   width?: number | null;
@@ -27,5 +27,7 @@ export declare function boardCutouts(
 ): OutlineContour[];
 export declare function boardOutline(text: string, options?: OutlineOptions): BoardOutline | null;
 export declare function gerberExtents(text: string): FrameBounds | null;
+/** Where a Gerber flashes, mm: a copper layer's pads and vias. */
+export declare function flashPoints(text: string): OutlinePoint[];
 /** Closed rings (mm) as a Gerber of hairline strokes, e.g. for `outlineLayerId`. */
 export declare function ringsToGerber(rings: ReadonlyArray<ReadonlyArray<readonly [number, number]>>, options?: { width?: number }): string;

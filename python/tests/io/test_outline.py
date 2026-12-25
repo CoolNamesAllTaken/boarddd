@@ -142,6 +142,22 @@ def test_a_frames_window_with_loose_boards_in_it_is_not_the_board():
     assert outline.pick_board(found, around=[(12, 12), (30, 40), (52, 12), (70, 40)]) is found[0]
 
 
+def test_where_no_sheet_is_plain_it_is_the_largest_loop_as_ever():
+    """A drill hole drawn on the outline layer, a panel's frame around its board, pads in one corner: nothing is overruled."""
+    hole = [_box(0, 0, 40, 30), _box(18.4, 13.4, 21.6, 16.6)]
+    assert outline.pick_board(hole, around=[(20, 15)]) is hole[0]
+    assert outline.pick_board(hole, around=[(20, 15), (2, 2), (38, 28)]) is hole[0]
+    panel = [_box(0, 0, 30, 34), _box(5, 5, 25, 29)]
+    assert outline.pick_board(panel, around=[(6, 6), (24, 28), (15, 15)]) is panel[0]
+    corner = [_box(0, 0, 300, 200), _box(10, 10, 110, 90)]
+    assert outline.pick_board(corner, around=[(12, 12), (14, 13), (13, 15)]) is corner[0]
+
+
+def test_flashes_are_the_pads_with_modal_coordinates():
+    text = _gerber("X1000000Y2000000D03*\nX3000000D03*\nX9000000Y9000000D02*\nX8000000D01*\nY4000000D03*\n")
+    assert [(round(x, 6), round(y, 6)) for x, y in outline.flash_points(text)] == [(1, 2), (3, 2), (8, 4)]
+
+
 def test_a_loop_inside_a_cutout_is_no_second_cutout():
     found = [_box(0, 0, 30, 30), _box(5, 5, 25, 25), _box(6, 6, 24, 24), _box(7, 7, 23, 23)]
 

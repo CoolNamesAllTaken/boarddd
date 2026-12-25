@@ -21,3 +21,13 @@ test('plane coverage is of the board, never negative', () => {
   assert.ok(planes.every((p) => p.coverage >= 0 && p.coverage <= 1));
   assert.deepEqual(warnings, []);
 });
+
+test('without copper nothing overrules the largest loop: a few holes may all lie in one cutout', () => {
+  const at = (v) => Math.round(v * 1e6);
+  const box = (x0, y0, x1, y1) => `X${at(x0)}Y${at(y0)}D02*\nX${at(x1)}Y${at(y0)}D01*\nX${at(x1)}Y${at(y1)}D01*\nX${at(x0)}Y${at(y1)}D01*\nX${at(x0)}Y${at(y0)}D01*\n`;
+  const edge = { name: 'b-Edge_Cuts.gbr', text: `%TF.FileFunction,Profile,NP*%\n%FSLAX46Y46*%\n%MOMM*%\n%ADD10C,0.05*%\nD10*\nG01*\n${box(0, 0, 60, 40)}${box(10, 10, 20, 20)}M02*\n` };
+  const drill = { name: 'b-NPTH.drl', text: 'M48\nMETRIC\nT1C1.000\n%\nG90\nT1\nX10.0Y10.0\nX20.0Y20.0\nX10.0Y20.0\nM30\n' };
+  const { outline } = readFabFiles(null, [edge, drill]);
+  assert.equal(Math.max(...outline.board.map((p) => p[0])), 60);
+  assert.equal(outline.cutouts.length, 1);
+});

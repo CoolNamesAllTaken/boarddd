@@ -46,7 +46,9 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
   let destroyed = false;
   let state = null;
 
-  const viewer = createViewer(host, { theme, focusOnPick: false, onPick: (hit) => onPick(pickedAt(hit)) });
+  let pressed = null; // where on the page: a press through a hole hits nothing
+  host.addEventListener('pointerup', (e) => { pressed = [e.clientX, e.clientY]; }, true);
+  const viewer = createViewer(host, { theme, focusOnPick: false, onPick: (hit) => onPick(hit ? pickedAt(hit) : intoHole()) });
   const anisotropy = Math.min(8, viewer.renderer.capabilities.getMaxAnisotropy());
 
   // --- the board: a solid with punched holes, its faces from the same picture as everywhere
@@ -93,7 +95,8 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
   const COVERS = 0.5;
   const coversBoard = (box) => (box.max.x - box.min.x) * (box.max.y - box.min.y) > COVERS * (b.maxX - b.minX) * (b.maxY - b.minY);
   const block = new THREE.BoxGeometry(1, 1, 1);
-  const blockMaterial = new THREE.MeshStandardMaterial({ color: '#40464d', roughness: 0.75 });
+  const blockMaterial = new THREE.MeshStandardMaterial({ color: '#a3a8ae', roughness: 1, metalness: 0 }); // a plain gray no real part has
+  const plain = new Set(); // the parts shown as such a block
   function addBlocks() {
     for (const p of model.parts) {
       if (bodies.has(p.ref) || !p.fitted || !p.ring || !(p.height_mm > 0)) continue;
@@ -105,10 +108,13 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
       Object.assign(mesh.userData, { ref: p.ref, orig: blockMaterial });
       sides[p.side].add(mesh);
       bodies.set(p.ref, [mesh]);
+      plain.add(p.ref);
       if (coversBoard({ min: { x: p.bounds.minX, y: p.bounds.minY }, max: { x: p.bounds.maxX, y: p.bounds.maxY } })) covers.add(p.ref);
       heights.set(p.ref, p.height_mm);
     }
   }
+  /** A body the model itself marks as a box of the part's size (`extras.size_only` of its node), not its shape. */
+  const sizeOnly = (o) => { let marked = false; o.traverse((n) => { marked ||= n.userData.size_only === true; }); return marked; };
   let prepared = null;
   async function addModel() {
     const given = typeof models === 'function' ? await models() : models;
@@ -130,6 +136,10 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
       }
       if (!part.fitted) continue;
       bodies.set(ref, c.meshes);
+      if (c.objects.every(sizeOnly)) {
+        plain.add(ref);
+        for (const m of c.meshes) { m.material = blockMaterial; m.userData.orig = blockMaterial; }
+      }
       if (coversBoard(c.box)) covers.add(ref);
       heights.set(ref, Math.max(0, side === 'top' ? c.box.max.z + lift - thickness : -c.box.min.z));
     }
@@ -205,7 +215,7 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
       if (destroyed) return;
       copper[i].material.needsUpdate = true;
     }
-  })());
+  })().catch((error) => { copperReady = null; onProblem('The copper can’t be drawn here', error); })); // asked for again: tried again
   let netShown = null;
   let netTurn = 0;
   async function paintNet(name) {
@@ -313,9 +323,22 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
     sides.bottom.visible = state.show.parts !== false;
   }
 
+  /** A press that went through the board: into a pad's hole it means the pad. */
+  function intoHole() {
+    if (!pressed || state.look === 'xray') return null;
+    const { camera, canvas } = viewer;
+    const r = canvas.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(((pressed[0] - r.left) / r.width) * 2 - 1, 1 - ((pressed[1] - r.top) / r.height) * 2), camera);
+    const side = camera.position.z > thickness / 2 ? 'top' : 'bottom';
+    const { origin, direction } = ray.ray;
+    const t = ((side === 'top' ? thickness : 0) - origin.z) / (direction.z || 1e-9);
+    const [x, y] = [origin.x + t * direction.x, origin.y + t * direction.y];
+    return t > 0 && model.outer[side] && model.copperAt(x, y, [model.outer[side]])?.kind === 'pad' ? { x, y, side } : null;
+  }
+
   /** What was pressed: a part's body, a point of a face, or in the X-ray the first copper along the line of sight. */
   function pickedAt(hit) {
-    if (!hit) return null;
     if (state.look === 'xray') {
       const eye = viewer.camera.position;
       const [px, py, pz] = hit.point;
@@ -363,7 +386,7 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
       dress();
       if (!was || was.part !== next.part || was.same !== next.same) layPlates();
       arrange();
-      const work = [parts, paintNet(next.net)];
+      const work = [parts, paintNet(next.net).catch((error) => { netShown = null; onProblem('The net can’t be drawn here', error); })];
       if (next.look === 'xray') work.push(paintCopper()); else work.push(paintFaces(next.show));
       await Promise.all(work);
       arrange();
@@ -395,9 +418,12 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
       viewer.requestRender();
     },
     setTheme(next) { viewer.setTheme(next); backdrop = null; if (state) arrange(); },
+    /** Whether a part stands there as a plain block, for want of a model. */
+    isBlock: (ref) => plain.has(ref),
     /** What was matched: { bodies, blocks, covers, method, unmatched } */
     report() {
-      return { bodies: prepared?.comps.size ?? 0, blocks: [...bodies.values()].filter((m) => m[0].geometry === block).length, covers: [...covers], method: prepared?.report.method ?? 'none', unmatched: prepared?.report.unmatched ?? [] };
+      const boxes = [...plain].filter((ref) => prepared?.comps.has(ref)).length; // of the model's own
+      return { bodies: (prepared?.comps.size ?? 0) - boxes, blocks: plain.size, covers: [...covers], method: prepared?.report.method ?? 'none', unmatched: prepared?.report.unmatched ?? [] };
     },
     destroy() {
       destroyed = true;

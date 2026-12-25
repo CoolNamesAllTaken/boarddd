@@ -3,6 +3,7 @@
 // it also runs in a closed frame. What it shows is a state a page may keep in its address (state.js).
 import { createGerberRenderer } from '../gerber/index.js';
 import { draw, inTurn, layers as layerContent, renderContent } from '../view2d/content.js';
+import { boardPalette } from '../gerber/palette.js';
 import { createStage, measureText, STAGE_CSS } from '../view2d/stage.js';
 import { createCopperPainter, xrayColor } from './copper.js';
 import { button, h, icon, netText } from './dom.js';
@@ -27,15 +28,18 @@ const nothing = () => draw(() => {});
  *   list       false: without the lists at first
  *   links      (item) => [{ label, title?, href? }] on a part's ({ part, mpn, value }) or a net's ({ net }) card; one without
  *              href raises 'follow'
+ *   facts      (item) => [{ label, text, title? }]: lines a page adds to the same cards (where a part lies, who places it)
+ *   later      ['nets']: the copper with its nets is not handed in yet but can be. X-ray and the list of nets stay pressable, and a
+ *              press, or a state that needs them, raises 'more' { want: 'nets', link }: open the whole board with that link
  *   solid      the 3D half: boardview3d's createSolidView, or a function that loads it first:
  *              async (...a) => (await import('boarddd/boardview3d')).createSolidView(...a). Without it there is no 3D
  *   models     for the 3D: { glb, dracoLoader? } or a function that returns it (called when the 3D is first opened)
  *   injectCss  false under a policy without inline styles: ship BOARD_VIEW_CSS and STAGE_CSS yourself
  * Events (`on(name, fn)` returns the way to stop): 'change' { state, link }, 'select' { part, pad, net }, 'follow' { item, ... },
- * 'error' { error }.
+ * 'more' { want, link } (see `later`), 'error' { error }.
  */
 export function createBoardView(host, options = {}) {
-  const { data, palette = {}, rendererOptions = {}, links = null, injectCss = true, theme = null, solid: makeSolid = null } = options;
+  const { data, palette = {}, rendererOptions = {}, links = null, facts = null, later = [], injectCss = true, theme = null, solid: makeSolid = null } = options;
   const models = options.models ?? data.models ?? null;
   if (!data?.bounds) throw new TypeError('createBoardView needs data: boardData() or readBoardZip()');
   const model = boardModel(data);
@@ -58,6 +62,8 @@ export function createBoardView(host, options = {}) {
   let problem = ''; // about what was asked for
   let broken = ''; // about the drawing
   let destroyed = false;
+  const netsLater = later.includes('nets') && !model.layers.length;
+  let asked = 0; // when the nets were asked for
 
   // --- the page
   const tag = h('div', { class: 'bdv-tag', role: 'status', hidden: true });
@@ -105,7 +111,16 @@ export function createBoardView(host, options = {}) {
     const near = inView();
     return once(`n${near}|${S.net}`, () => painter.lit([S.net], { near, rect: area }));
   }
-  stage.setScene([{ layers: [{ content: nothing() }, { content: nothing() }, { content: nothing() }] }]);
+  // the bare shape in the mask's color, there at once: what is seen until a side is drawn
+  const shape = draw((g) => {
+    if (!data.outline) return;
+    g.fillStyle = `rgb(${boardPalette(colors).mask.color.map((v) => Math.round(v * 255)).join()})`;
+    g.beginPath();
+    for (const ring of [data.outline.board, ...data.outline.cutouts]) { ring.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); }
+    g.fill('evenodd');
+  }, area);
+  stage.setScene([{ layers: [{ content: shape }, { content: nothing() }, { content: nothing() }, { content: nothing() }] }]);
+  let drawnAs = '';
   function paint() {
     solidHost.hidden = S.dim !== '3d';
     stage.root.style.visibility = S.dim === '3d' ? 'hidden' : '';
@@ -113,15 +128,19 @@ export function createBoardView(host, options = {}) {
     if (kept.size > 40) kept.clear();
     stage.setFlip(S.side === 'bottom');
     board.classList.toggle('is-xray', S.look === 'xray');
-    stage.setLayer(0, 0, { content: baseContent() });
-    stage.setLayer(0, 1, { content: printContent() });
-    stage.setLayer(0, 2, { content: litContent() });
+    // another side: never the old one's picture under the new one's marks, however long the drawing takes
+    if (drawnAs !== `${S.side}${S.look}`) for (const i of [1, 2, 3]) stage.setLayer(0, i, { content: null });
+    drawnAs = `${S.side}${S.look}`;
+    stage.setLayer(0, 1, { content: baseContent() });
+    stage.setLayer(0, 2, { content: printContent() });
+    stage.setLayer(0, 3, { content: litContent() });
     marks.redraw();
   }
 
   // --- the 3D half, made when it is first asked for
   let solid = null; // the promise of it
   let solidNow = null;
+  let blocksKnown = false; // the 3D has been up once: which parts have no model
   let drawing = Promise.resolve();
   const same = () => (S.part ? model.same(S.part.ref) : []);
   function openSolid() {
@@ -147,7 +166,9 @@ export function createBoardView(host, options = {}) {
   }
   function paintSolid() {
     working({ solid: jobs.solid + 1 });
-    drawing = openSolid().then((made) => made?.show({ side: S.side, look: S.look, layers: shownLayers(), show: { ...S.show }, part: S.part, pad: S.pad, net: S.net, same: same(), apart: S.apart }))
+    drawing = openSolid().then((made) => made?.show({ side: S.side, look: S.look, layers: shownLayers(), show: { ...S.show }, part: S.part, pad: S.pad, net: S.net, same: same(), apart: S.apart })).then(() => {
+      if (solidNow && !blocksKnown) { blocksKnown = true; if (S.part) panel.refresh(); } // the card may say now that a part has no model
+    })
       .catch(() => {}).finally(() => working({ solid: jobs.solid - 1 }));
   }
   // drawing that takes a moment is shown to be going on
@@ -223,7 +244,7 @@ export function createBoardView(host, options = {}) {
       })), ...(S.dim === '3d' ? [] : ['silk', 'paste'].map(plain))]
       : FACE_LAYERS.map(plain);
     const slider = S.dim === '3d' && S.look === 'xray' ? h('label', { class: 'bdv-apart', title: 'Take the layers apart' }, 'Apart',
-      h('input', { type: 'range', min: 0, max: 1, step: 0.02, 'aria-label': 'Layers apart', data: { switch: 'apart' }, on: { input: (e) => { S.apart = Number(e.target.value); paint(); changed(); } } })) : null;
+      h('input', { class: 'bdv-range', type: 'range', min: 0, max: 1, step: 0.02, 'aria-label': 'Layers apart', data: { switch: 'apart' }, on: { input: (e) => { S.apart = Number(e.target.value); paint(); changed(); } } })) : null;
     if (slider) slider.lastChild.value = String(S.apart);
     pop.replaceChildren(...drawn, ...(slider ? [h('hr'), slider] : []), h('hr'), ...(S.dim === '3d' ? ['parts', ...(solidNow?.report().covers.length ? ['cover'] : []), 'pin1'] : ['pin1', 'names']).map(plain));
     if (focus) [...pop.children].find((n) => n.dataset?.switch === focus)?.focus();
@@ -270,7 +291,8 @@ export function createBoardView(host, options = {}) {
     clear: () => select(null),
     hover: (part) => { S.hot = part; marks.redraw(); },
     follow: (link) => emit('follow', link),
-  }, { links });
+    more: () => more({ list: 'nets' }),
+  }, { links, facts, later: netsLater, isBlock: (ref) => solidNow?.isBlock(ref) });
 
   /** Chooses { part, pad, net } (names; a pad brings its net) or null. Returns whether the board has it. */
   function select(what, { fromList = false, quiet = false } = {}) {
@@ -380,6 +402,18 @@ export function createBoardView(host, options = {}) {
   });
 
   // --- the state
+  /** Asks the page for the nets, with a link to what was wanted; again when nothing came for a while. */
+  let wanted = null;
+  function more(what = {}) {
+    if (!netsLater) return;
+    if (wanted) { Object.assign(wanted, what); return; } // still the same press or link
+    if (Date.now() - asked < 10_000) return;
+    asked = Date.now();
+    wanted = { ...what };
+    note('Loading the nets');
+    // a moment later: a link given at the start asks before anybody can listen
+    setTimeout(() => { const link = { ...linkNow(), ...wanted }; wanted = null; if (!destroyed) emit('more', { want: 'nets', link }); });
+  }
   function refresh() {
     pressed(bar.flat, S.dim === '2d');
     pressed(bar.solid, S.dim === '3d');
@@ -391,8 +425,8 @@ export function createBoardView(host, options = {}) {
     pressed(bar.xray, S.look === 'xray');
     bar.real.disabled = !painted;
     bar.real.title = noFace || 'As the board comes back';
-    bar.xray.disabled = !model.layers.length;
-    if (!model.layers.length) bar.xray.title = data.missing.nets;
+    bar.xray.disabled = !model.layers.length && !netsLater;
+    if (!model.layers.length && !netsLater) bar.xray.title = data.missing.nets;
     if (!pop.hidden) switches();
     paint();
     say();
@@ -400,6 +434,7 @@ export function createBoardView(host, options = {}) {
   }
   function set({ side: to, look, layers, show, dim, apart } = {}) {
     if (to) S.side = to === 'bottom' ? 'bottom' : 'top';
+    if (look === 'xray' && netsLater) more({ look: 'xray' });
     if (look === 'real' && painted) noFace = ''; // asked for again: tried again
     if (look) S.look = (look === 'xray' && model.layers.length) || !painted ? 'xray' : 'real';
     if (layers !== undefined) S.layers = layers && model.layers.some((l) => !layers.includes(l)) ? model.layers.filter((l) => layers.includes(l)) : null;
@@ -412,21 +447,27 @@ export function createBoardView(host, options = {}) {
   const getState = () => ({ part: S.part?.ref ?? null, pad: S.pad ? String(S.pad.number) : null, net: S.part ? null : S.net, side: S.side, look: S.look, layers: S.layers && [...S.layers], show: { ...S.show }, region: stage.getRegion(), dim: S.dim, apart: S.apart });
   /** Shows a state (getState(), or parseBoardState() of a link). Something the board doesn't have is said, not guessed. */
   function setState(s = {}) {
-    const asked = s.part || s.net;
-    if (asked || 'part' in s || 'net' in s) select(asked ? s : null, { quiet: true });
-    const found = !asked || S.part || S.net;
+    const wantedNow = s.part || s.net;
+    if (wantedNow || 'part' in s || 'net' in s) select(wantedNow ? s : null, { quiet: true });
+    const found = !wantedNow || S.part || S.net;
     const lost = found && s.part && s.pad && !S.pad;
-    set({ side: s.side ?? undefined, look: s.look ?? undefined, layers: s.layers, show: s.show, dim: s.dim, apart: s.apart });
+    // a link that names no side: the part's own, else the top
+    set({ side: s.side ?? ('side' in s ? S.part?.side ?? 'top' : undefined), look: s.look ?? undefined, layers: s.layers, show: s.show, dim: s.dim, apart: s.apart });
     if (s.region !== undefined) stage.setRegion(s.region);
-    if (s.region === null && asked && found) reveal();
-    if (!found) problem = `${asked} is not on this board`;
+    if (s.region === null && wantedNow && found) reveal();
+    if (s.list === 'nets') panel.show('nets');
+    // what only the nets can answer is asked for, not denied
+    if (netsLater && (s.net && !s.part || lost)) more({ ...(s.part ? { part: s.part, pad: String(s.pad) } : { net: s.net }), ...(s.look === 'xray' ? { look: 'xray' } : {}) });
+    else if (!found) problem = `${wantedNow} is not on this board`;
     else if (lost) problem = `${s.part} has no pad ${s.pad}`;
     say();
   }
-  let later = null;
+  /** The state as a link; a part on the bottom that is looked at from the top says so. */
+  const linkNow = () => ({ ...formatBoardState(getState()), ...(S.part?.side === 'bottom' && S.side === 'top' ? { side: 'top' } : {}) });
+  let saying = null;
   function changed() {
-    clearTimeout(later);
-    later = setTimeout(() => { if (!destroyed) { const state = getState(); emit('change', { state, link: formatBoardState(state) }); } }, 200);
+    clearTimeout(saying);
+    saying = setTimeout(() => { if (!destroyed) emit('change', { state: getState(), link: linkNow() }); }, 200);
   }
   stage.on('view', changed);
   stage.on('busy', (e) => working({ flat: e.busy }));
@@ -448,8 +489,10 @@ export function createBoardView(host, options = {}) {
     root, stage, model,
     select: (item) => { const ok = select(item, { quiet: true }); if (ok && item) reveal(); return ok; },
     getState, setState,
+    /** Asks `links` and `facts` again for the card on show: what a page knows about a part has changed. */
+    refresh: () => panel.refresh(),
     /** The state as a link's parameters: { part: 'U1', side: 'bottom', ... }. */
-    link: () => formatBoardState(getState()),
+    link: linkNow,
     zoomTo, fit,
     setTheme(next) { if (next) root.dataset.theme = next; else delete root.dataset.theme; solidNow?.setTheme(dark() ? 'dark' : 'light'); },
     /** Resolves once what is on show is drawn. */
@@ -463,7 +506,7 @@ export function createBoardView(host, options = {}) {
     },
     destroy() {
       destroyed = true;
-      clearTimeout(later);
+      clearTimeout(saying);
       clearTimeout(slow);
       clearTimeout(noted);
       solidNow?.destroy();

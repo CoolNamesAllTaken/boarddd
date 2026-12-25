@@ -35,9 +35,12 @@ view.select({ part: 'U1', pad: 33 });                      // or { net: 'GND' },
 
 - A net lights up over the dimmed board: bright on the layers in view, fainter on the others.
 - Parts of the same kind (number or value, and package) are lit up with the chosen one.
-- Pin 1 is marked where it matters: more than two pads, or two that differ (a diode, an LED, a polarized capacitor). A
-  part's own `polar` overrides that. `pin1` absent: pad 1 (or A1). `pin1: null`: not known, and no mark.
+- Pin 1 is marked where it matters: more than two pads, or two that may differ. A two-pad part has no mark only when its
+  reference says it goes either way (R, C, L, Y, SW, ...) and its value, number, package and description name nothing with a
+  direction (tantalum, CP_..., LED, ...). A capacitor needs a word for ceramic or film, or a chip size, to go unmarked; one with nothing but
+  a value has no mark, and its card says where pin 1 is. A part's own `polar` overrides that. `pin1` absent: pad 1 (or A1). `pin1: null`: not known, and no mark.
 - Under 640 px of its own width (not the window's) the list goes below the board.
+- One board at a time: on a panel's files, copies that share their references are one part.
 - What the files don't have is said ("No net names in the files"), never made up.
 - Without WebGL the real faces can't be drawn; the X-ray needs only a 2D canvas and takes over.
 
@@ -47,14 +50,14 @@ All in board mm, y up, seen from the top; the bottom is not mirrored.
 
 | | |
 |---|---|
-| `boardData({ name, colors, outline, holes, top, bottom, copper, parts, ... })` | from pieces. `top`, `bottom`: faces as below. `copper`: `boarddd/copper@1` ([copper.md](copper.md)). `parts`: `{ ref, value, mpn, description, package, side, x, y, rotation, fitted, pin1, polar, height_mm, box }`, or a board@1's `components`. `box` is `[x0, y0, x1, y1]` about the part's origin, unturned; without it, the box round its pads |
-| `readBoardZip(bytes)` | from the zip a server writes: `board.json` (`name`, `outline`, `holes`, `thickness_mm`, `colors`, `missing`), `top\|bottom/{copper,mask,silk,paste}.gbr`, `nets.json` (copper@1), `parts.json`. Other files are left alone |
+| `boardData({ name, colors, outline, holes, top, bottom, copper, parts, ... })` | from pieces. `top`, `bottom`: faces as below. `copper`: `boarddd/copper@1` ([copper.md](copper.md)). `parts`: `{ ref, value, mpn, description, note, package, side, x, y, rotation, fitted, pin1, polar, height_mm, box }`, or a board@1's `components`. `box` is `[x0, y0, x1, y1]` about the part's origin, unturned, as one looks at the part (a bottom part from below); without it, the box round its pads. `note`: a word beside the part in the list ("by hand") |
+| `readBoardZip(bytes)` | from the zip a server writes: `board.json` (`name`, `outline`, `holes`, `thickness_mm`, `colors`, `missing`: why a file isn't there, by its name), `top\|bottom/{copper,mask,silk,paste}.gbr`, `nets.json` (copper@1), `parts.json`. Other files are left alone |
 | `models` in `boardData()`, or `board.glb` in the zip | the design tool's 3D model, for the 3D view |
 | `boardFromGerbers([{ name, text }], { parts, colors, size })` | from fab files. Names of nets and parts come from the Gerbers' X2 attributes |
 | `boardModel(data)` | the index the viewer works on: `part`, `pads`, `net`, `goesTo(net)`, `same(ref)`, `copperAt`, `partAt`, `search` |
 
 A drawing sheet plotted on the outline layer is not taken for the board: the job file's size decides, or `size`, or else the
-smallest outline that holds the holes.
+smallest outline that holds the holes and pads. For a panel with nothing on its rails, give the size.
 
 ## The picture of a face, for other pages
 
@@ -86,14 +89,16 @@ const view = createBoardView(host, {
 
 - The board is a solid with its real faces (the same `facePicture()`), its holes open. Parts are matched to the model's bodies
   by name, else by place (`boarddd/models`); `view.solid.report()` says how many. The model's own board is not shown.
-- A part without a body gets a plain block, as large as its box and as high as its `height_mm`. Without a height there is
-  none: the chosen part is marked on the board itself.
+- A part without a body gets a plain gray block, as large as its box and as high as its `height_mm`, and its card says "size only,
+  not a model": it never looks like a real part. So does a body whose node in the model says `extras: { size_only: true }`: a box
+  a server put in for want of a shape. Without a height there is none: the chosen part is marked on the board itself.
 - A body over more than half of the board (a shield, a lid) would hide everything: it has a switch of its own, off at first,
   and is seen through when it is chosen.
 - A press on a body chooses the part, one on a face the pad, trace or area there. A net glows on every layer in the X-ray;
   its parts stay solid, the others turn to glass.
 - In the X-ray every layer is a sheet; `apart` (0 to 1) takes them apart, with the vias between them. A press goes through to
   the first trace or pad on the line of sight.
+- A model is read alone: one that names buffers or pictures elsewhere is refused, nothing is fetched for it.
 - A Draco-compressed model needs three's decoder: `{ glb, dracoLoader }`.
 
 For a page that shows one part in three.js: `createFaceSheet(under, { picture })` lays the board's real face under it, in the
@@ -104,8 +109,8 @@ f); `picture(bounds, show, under)` returns the canvas, usually `facePicture()`'s
 
 `view.link()` and the `change` event give what is on show as short strings; only what differs from a freshly opened board.
 
-`part` `pad` `net` · `side=bottom` · `look=xray` · `on=F.Cu,In1.Cu` (X-ray layers) · `off=mask,silk` `with=paste,names`
-(switches) · `z=cx,cy,w` (the area on show) · `dim=3d` `apart=0.5`
+`part` `pad` `net` · `side=bottom` (without it: the side the part is on, else the top) · `look=xray` · `on=F.Cu,In1.Cu` (X-ray layers) · `off=mask,silk` `with=paste,names`
+(switches) · `z=cx,cy,w` (the area on show) · `list=nets` · `dim=3d` `apart=0.5`
 
 `parseBoardState(params)` reads them back and leaves out what it can't read. A part, pad or net that the board doesn't have
 is said over the board. Which design it is stays the page's business.
@@ -124,7 +129,7 @@ and `worker-src blob:` for a Draco-compressed model. Messages, all `{ boardview:
 
 | to the frame | |
 |---|---|
-| `open` | `wasm`, `board` (ArrayBuffers: `wasm_gerber_processor_bg.wasm`, the zip); `link`, `theme`, `list`, `links: { part: [{ id, label }], net: [...] }`; with 3D `glb` (else the zip's `board.glb`) and `dracoDecoder: { js, wasm }` for a compressed one |
+| `open` | `wasm`, `board` (ArrayBuffers: `wasm_gerber_processor_bg.wasm`, the zip); `link`, `theme`, `list`, `links: { part: [{ id, label }], net: [...] }`, `later: ['nets']`; with 3D `glb` (else the zip's `board.glb`) and `dracoDecoder: { js, wasm }` for a compressed one |
 | `show` | `link` |
 | `theme` | `light`, `dark` or null |
 
@@ -135,11 +140,20 @@ and `worker-src blob:` for a Draco-compressed model. Messages, all `{ boardview:
 | `change` | `link` |
 | `select` | `part`, `pad`, `net` |
 | `follow` | a button of `links` was pressed: `id`, and `part`, `mpn`, `value` or `net` |
+| `more` | `want: 'nets'`, `link`: see below |
+| `hand` | somebody pressed something in the frame; at most once a second, never for a key |
+| `free` | after that press (a right click too) nothing in the frame waits for typing: the page may take the focus back; may come more than once for one press |
 | `error` | `message` |
+
+**The nets later.** `nets.json` and the inner layers are most of a board file. A page can hand in the file without them and
+`later: ['nets']` (in the frame's `open`, or as an option of `createBoardView`): the faces, parts and pin 1 are there, X-ray and the list
+of nets stay pressable. When somebody presses one, or a link asks for a net, `more` comes with the link of what was wanted: open the
+whole file with that link.
 
 ## Looks
 
 Colors are CSS variables on `.bdv` (`--bdv-bg`, `--bdv-card`, `--bdv-fg`, `--bdv-muted`, `--bdv-line`, `--bdv-accent`,
 `--bdv-mark`, `--bdv-pin`, ...); light at first, dark by the system or `data-theme="dark"` on the viewer or above it.
-`links: (item) => [{ label, href }]` puts links on a part's or a net's card. Under a policy without inline styles:
+`links: (item) => [{ label, href }]` puts links on a part's or a net's card, `facts: (item) => [{ label, text }]` lines;
+`view.refresh()` asks both again. Under a policy without inline styles:
 `injectCss: false`, with `BOARD_VIEW_CSS` and view2d's `STAGE_CSS` in the page's stylesheet.

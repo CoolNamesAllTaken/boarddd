@@ -16,21 +16,37 @@ const KICAD_ESCAPES = { slash: '/', backslash: '\\', lt: '<', gt: '>', colon: ':
  * "U1 · pin 9, not connected". `~{RESET}` keeps its marks (see netParts()).
  */
 export function netLabel(name) {
-  return String(name ?? '')
-    .replace(/\{(slash|backslash|lt|gt|colon|dblquote|quote|bar|space|brace)\}/g, (_all, word) => KICAD_ESCAPES[word])
-    .replace(/^\/(?=[^/]*$)/, '')
-    .replace(/^unconnected-\((.*?)-(.*)-Pad([^)]*)\)$/, '$1 · pin $3, not connected')
-    .replace(/^Net-\((.*)-(?:Pad)?([^)]*)\)$/, '$1 · $2');
+  // searched, not matched: a name from a file may be any length and made to keep a pattern busy
+  const label = String(name ?? '').replace(/\{(slash|backslash|lt|gt|colon|dblquote|quote|bar|space|brace)\}/g, (_all, word) => KICAD_ESCAPES[word]);
+  if (label.lastIndexOf('/') === 0) return label.slice(1);
+  if (!label.endsWith(')')) return label;
+  if (label.startsWith('unconnected-(')) {
+    const inner = label.slice('unconnected-('.length, -1);
+    const ref = inner.indexOf('-');
+    const pad = inner.lastIndexOf('-Pad');
+    const number = inner.slice(pad + 4);
+    return ref >= 0 && pad > ref && !number.includes(')') ? `${inner.slice(0, ref)} · pin ${number}, not connected` : label;
+  }
+  if (label.startsWith('Net-(')) {
+    const inner = label.slice('Net-('.length, -1);
+    const pin = inner.lastIndexOf('-');
+    const word = inner.slice(pin + 1);
+    return pin >= 0 && !word.includes(')') ? `${inner.slice(0, pin)} · ${word.startsWith('Pad') ? word.slice(3) : word}` : label;
+  }
+  return label;
 }
 
 /** A label in pieces, the overlined ones marked: "~{CS}_A" -> [{ text: 'CS', over: true }, { text: '_A', over: false }]. */
 export function netParts(label) {
   const out = [];
   let at = 0;
-  for (const m of label.matchAll(/~\{([^}]*)\}/g)) {
-    if (m.index > at) out.push({ text: label.slice(at, m.index), over: false });
-    out.push({ text: m[1], over: true });
-    at = m.index + m[0].length;
+  for (;;) {
+    const from = label.indexOf('~{', at);
+    const to = from < 0 ? -1 : label.indexOf('}', from);
+    if (to < 0) break;
+    if (from > at) out.push({ text: label.slice(at, from), over: false });
+    out.push({ text: label.slice(from + 2, to), over: true });
+    at = to + 1;
   }
   if (at < label.length) out.push({ text: label.slice(at), over: false });
   return out;
@@ -64,17 +80,30 @@ function inRing(ring, x, y) {
   return true;
 }
 
+/** References of two-pad parts that go either way round: resistors, inductors, fuses, crystals, switches, jumpers, test points... */
+const EITHER_WAY = /^(R|RN|RT|NTC|PTC|TH|L|FB|FL|F|C|Y|X|XTAL|SW|S|JP|SB|SJ|NT|TP|H|MH|MP|E|AE|ANT)$/i;
+/** Words for a part with a plus or a cathode, in its value, number, package or description ("CP_EIA-3216", "LED_0603"). */
+const HAS_A_DIRECTION = /\b(diode|led|photodiode|zener|schottky|tvs|rectifier|cp|cpol|tant|tantalum|elec|electrolytic|aluminum|aluminium|polymer|polari[sz]ed|supercap|supercapacitor|edlc|battery|coin cell)\b/i;
+/** What says that a capacitor goes either way: its dielectric or a chip size (or KiCad's package names, C_... beside CP_...). */
+const CERAMIC = /\b(ceramic|mlcc|x[5678][rstuv]|c0g|cog|np0|npo|y5v|z5u|u2j|film)\b|(^|[^0-9])(008004|01005|0201|0402|0603|0805|1206|1210|1808|1812|1825|2220|2225)([^0-9]|$)/i;
+const NO_DIRECTION = /\b(non|not|un) ?polari[sz]ed\b|\bnonpolari[sz]ed\b/i;
+
 /**
- * Whether a part may be put in the wrong way round: more than two pads, or two that differ (a diode, an LED, a polarized
- * capacitor). A part's own `polar` comes first.
+ * Whether a part may be put in the wrong way round: more than two pads, or two that may differ. A mark too many costs a look, one
+ * too few a board: a two-pad part counts as going either way only when its reference says what it is, and no word speaks against it.
+ * A part's own `polar` comes first. null: nothing to tell by (a capacitor with no more than its value).
  */
 function isPolar(part, pads) {
   if (part.polar != null) return part.polar;
-  if (pads.length > 2) return true;
-  if (pads.length < 2) return false;
-  if (/^(D|LED|CR|ZD|TVS|BT|BAT)\d/i.test(part.ref)) return true;
-  if (pads.some((p) => /^[AK+]$/i.test(p.number ?? ''))) return true;
-  return /\b(diode|led|tantalum|electrolytic|polari[sz]ed|battery)\b/i.test(`${part.description} ${part.package}`);
+  const numbers = new Set(pads.length ? pads.map((p) => String(p.number ?? '')) : Object.keys(part.pads ?? {})); // without the copper, as the list names them
+  if (numbers.size > 2) return true;
+  if (numbers.size < 2) return false;
+  if ([...numbers].some((n) => /^([AK]|[+-]|anode|cathode)$/i.test(n))) return true;
+  const words = `${part.value} ${part.mpn} ${part.package} ${part.description}`.slice(0, 2000).replace(/[^A-Za-z0-9]+/g, ' ');
+  if (HAS_A_DIRECTION.test(words) && !NO_DIRECTION.test(words)) return true;
+  // a capacitor by any library's name: only what says ceramic or film goes either way
+  if (/^C$/i.test(prefix(part.ref)) && !NO_DIRECTION.test(words) && !CERAMIC.test(words) && !part.package.startsWith('C_')) return part.package || part.description ? true : null;
+  return !EITHER_WAY.test(prefix(part.ref));
 }
 
 /** Whether one list of numbers comes before another. */
@@ -202,7 +231,7 @@ export function boardModel(data) {
       .sort((a, b) => a.s - b.s || natural(name(a.item), name(b.item))).slice(0, limit).map((r) => r.item);
     const fuzzy = (n) => { const s = netScore(n.label, q); return s != null && s <= 3 ? s : null; };
     return {
-      parts: rank(parts, (p) => rate([p.ref, p.value, p.mpn, p.package, p.description]), (p) => p.ref),
+      parts: rank(parts, (p) => rate([p.ref, p.value, p.mpn, p.package, p.note, p.description]), (p) => p.ref),
       nets: rank(netList, fuzzy, (n) => n.label),
     };
   }

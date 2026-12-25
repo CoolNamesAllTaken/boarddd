@@ -48,6 +48,8 @@ export type PartInput = {
   /** A part number, or board@1's list of them. */
   mpn?: string | Array<{ mpn?: string } | string> | null;
   description?: string | null;
+  /** A word beside the part in the list ('by hand'); the search finds it. */
+  note?: string | null;
   package?: string | null;
   footprint?: string | null;
   side?: BoardSide;
@@ -68,7 +70,7 @@ export type PartInput = {
   pads?: Record<string, string> | null;
 };
 export type BoardPart = {
-  ref: string; value: string; mpn: string; description: string; package: string; side: BoardSide;
+  ref: string; value: string; mpn: string; description: string; note: string; package: string; side: BoardSide;
   x: number | null; y: number | null; rotation: number | null; fitted: boolean; pin1: Point | null | undefined; polar: boolean | null;
   height_mm: number | null; box: [number, number, number, number] | null; pads: Record<string, string> | null;
 };
@@ -101,7 +103,8 @@ export declare function boardFromGerbers(
 export declare function partCorners(part: Pick<BoardPart, 'box' | 'x' | 'y' | 'rotation'>): Point[] | null;
 
 // --- model.js: parts and nets
-export type ModelPart = Omit<BoardPart, 'pin1' | 'polar'> & { pin1: Point | null; polar: boolean; bounds: Bounds | null; ring: Point[] | null };
+/** `polar`: whether it matters which way round it goes; null: nothing to tell by, no mark, but the card names pin 1. */
+export type ModelPart = Omit<BoardPart, 'pin1'> & { pin1: Point | null; bounds: Bounds | null; ring: Point[] | null };
 export type ModelNet = {
   name: string; label: string; pads: CopperPad[]; tracks: Track[]; vias: Via[]; zones: Zone[]; layers: Set<string>;
   /** Pads as a person counts them: one per part and number. */
@@ -149,16 +152,21 @@ export declare function createCopperPainter(model: BoardModel): CopperPainter;
 // --- state.js: a link
 export type SwitchName = FaceLayer | 'pin1' | 'names' | 'parts' | 'cover';
 export type BoardViewState = {
-  part?: string | null; pad?: string | null; net?: string | null; side?: BoardSide; look?: 'real' | 'xray';
+  part?: string | null; pad?: string | null; net?: string | null;
+  /** null: the side the part is on, without a part the top. */
+  side?: BoardSide | null;
+  look?: 'real' | 'xray';
   /** X-ray: the copper layers on show; null: every one. */
   layers?: string[] | null;
   show?: Partial<Record<SwitchName, boolean>>;
   region?: Region | null;
+  /** The list beside the board; null: the parts, or what is chosen. */
+  list?: 'nets' | null;
   dim?: '2d' | '3d';
   /** 3D X-ray: how far the layers are taken apart, 0..1. */
   apart?: number;
 };
-export type LinkKey = 'part' | 'pad' | 'net' | 'side' | 'look' | 'on' | 'off' | 'with' | 'z' | 'dim' | 'apart';
+export type LinkKey = 'part' | 'pad' | 'net' | 'side' | 'look' | 'on' | 'off' | 'with' | 'z' | 'list' | 'dim' | 'apart';
 export type BoardLink = Partial<Record<LinkKey, string>>;
 export declare const LINK_KEYS: readonly LinkKey[];
 export declare const SWITCHES: Readonly<Record<SwitchName, boolean>>;
@@ -168,6 +176,7 @@ export declare function parseBoardState(params: URLSearchParams | Record<string,
 // --- view.js, style.js: the viewer
 export type CardItem = { part?: string; mpn?: string; value?: string; net?: string };
 export type CardLink = { id?: string; label: string; title?: string; href?: string };
+export type CardFact = { label: string; text: string; title?: string };
 export type BoardViewOptions = {
   data: BoardData;
   renderer?: RendererSource;
@@ -182,6 +191,10 @@ export type BoardViewOptions = {
   /** The 3D model (default data.models); a function is called when the 3D is first opened. */
   models?: BoardModelsSource;
   links?: ((item: CardItem) => CardLink[] | null | undefined) | null;
+  /** Lines added to a card; one without text is left out. */
+  facts?: ((item: CardItem) => CardFact[] | null | undefined) | null;
+  /** What is not handed in yet but can be: raises 'more' when somebody wants it. */
+  later?: 'nets'[];
   injectCss?: boolean;
 };
 /** What boardview3d's createSolidView is handed, and what it gives back. */
@@ -208,7 +221,9 @@ export type SolidView = {
   turn(right: number, up: number, closer?: number): void;
   zoomTo(what: { ref?: string | null; bounds?: Bounds | null }): void;
   setTheme(theme: 'light' | 'dark'): void;
-  /** `covers`: parts over most of the board (a shield, a lid), shown only when switched on or chosen. */
+  /** Whether a part stands there as a plain block, for want of a model. */
+  isBlock(ref: string): boolean;
+  /** `bodies`: parts with a model, `blocks`: those shown as a plain block. `covers`: parts over most of the board (a shield, a lid), shown only when switched on or chosen. */
   report(): { bodies: number; blocks: number; covers: string[]; method: string; unmatched: string[] };
   destroy(): void;
 };
@@ -218,6 +233,7 @@ export type BoardViewEvents = {
   change: { state: BoardViewState; link: BoardLink };
   select: { part: string | null; pad: string | null; net: string | null };
   follow: CardLink & { item: CardItem };
+  more: { want: 'nets'; link: BoardLink };
   error: { error: unknown };
 };
 export type BoardView = {
@@ -230,6 +246,8 @@ export type BoardView = {
   select(item: BoardChoice | null): boolean;
   getState(): BoardViewState;
   setState(state?: BoardViewState): void;
+  /** Asks `links` and `facts` again for the card on show. */
+  refresh(): void;
   link(): BoardLink;
   zoomTo(): void;
   fit(): void;

@@ -5,7 +5,7 @@
 // that reads STEP files can take either.
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { sealedLoader } from './sealed.js';
 import { stepMaterial } from './step.js';
 
 export const BOARD_GLB_ROOT = 'boarddd-board';
@@ -35,7 +35,7 @@ async function bytesOf(source, signal, onProgress) {
 
 async function parse(source, { dracoLoader = null, signal, onProgress } = {}) {
   const buffer = await bytesOf(source, signal, onProgress);
-  const loader = new GLTFLoader();
+  const loader = sealedLoader();
   if (dracoLoader) loader.setDRACOLoader(dracoLoader);
   return new Promise((resolve, reject) => {
     loader.parse(buffer, '', resolve, (e) => reject(e instanceof Error ? e : new Error(String(e?.message || e))));

@@ -19,7 +19,7 @@ const small = boardModel(boardData({
   },
   parts: [
     { ref: 'U1', value: 'AMP', mpn: 'X1', side: 'top', x: 7, y: 5, rotation: 90, box: [-1, -3, 4, 3], pads: {} },
-    { ref: 'D1', value: '1N4148', side: 'bottom', x: 26.5, y: 5, rotation: 0, box: [-2.5, -1, 2.5, 1] },
+    { ref: 'D1', value: '1N4148', note: 'by hand', side: 'bottom', x: 26.5, y: 5, rotation: 0, box: [-2.5, -1, 2.5, 1] },
     { ref: 'PCB1', value: 'edge', side: 'top', x: 20, y: 10, box: [-20, -10, 20, 10] },
   ],
 }));
@@ -87,6 +87,37 @@ test('pin 1: the point given, else pad 1; its corner turned over on the bottom; 
   assert.equal(given.part('U9').pin1, null, 'null: whoever wrote the list looked and could not tell');
 });
 
+test('two pads: marked unless the reference says it goes either way and no word speaks against it', () => {
+  const polar = (ref, more = {}, numbers = ['1', '2']) => boardModel(boardData({ parts: [{ ref, x: 0, y: 0, ...more }], copper: { layers: ['F.Cu'], pads: numbers.map((n, i) => pad(ref, n, 'X', i * 2, 0)) } })).part(ref).polar;
+  for (const [ref, more] of [['C1', { footprint: 'Capacitor_Tantalum_SMD:CP_EIA-3216-18_Kemet-A' }], ['C1', { footprint: 'CP_Elec_6.3x7.7' }], ['C1', { value: '100uF tantalum' }],
+    ['C1', { footprint: 'CAP-SMD_L3.2-W1.6-RD' }], ['C1', { footprint: 'CASE-A_3216' }], ['C1', { footprint: 'CAP-SMD_BD6.3-L6.6-W6.6' }], ['C1', { description: 'Capacitor 100uF 16V' }],
+    ['C1', { value: 'C', footprint: 'CASE-B_3528' }], ['C1', { description: 'Polarized capacitor' }], ['C1', { description: 'Supercap 5.5 V' }], ['L1', { footprint: 'LED_0603_1608Metric' }], ['D1'], ['VD1'], ['DS1'], ['ESD1'], ['Z1'], ['PD1'], ['LED3'], ['BT1'], ['J2'], ['BZ1'], ['U7']]) {
+    assert.equal(polar(ref, more), true, `${ref} ${JSON.stringify(more ?? '')}`);
+  }
+  for (const [ref, more] of [['R1', { value: '10k' }], ['C1', { value: '100nF', footprint: 'C_0402_1005Metric' }], ['C1', { footprint: 'C0603' }], ['C1', { footprint: 'Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm' }], ['C1', { description: '47 pF 25V Ceramic Capacitor C0G, NP0 0201' }], ['C1', { description: 'non-polarized capacitor' }], ['L1'], ['FB2'], ['Y1'], ['SW1'], ['TP3'], ['TH1'], ['JP1']]) {
+    assert.equal(polar(ref, more), false, `${ref} ${JSON.stringify(more ?? '')}`);
+  }
+  assert.equal(polar('R1', {}, ['A', 'K']), true, 'its pads say it');
+  assert.equal(polar('C1', { value: '100uF' }), null, 'nothing to tell by');
+  const light = boardModel(boardData({ parts: [{ ref: 'U1', x: 0, y: 0, box: [-1, -1, 1, 1], pin1: [1, 1], pads: { 1: 'A', 2: 'B', 3: 'C' } }, { ref: 'R1', x: 0, y: 0, pads: { 1: 'A', 2: 'B' } }] }));
+  assert.deepEqual([light.part('U1').polar, light.part('R1').polar], [true, false], 'without the copper the list names the pads');
+  assert.equal(polar('D1', { polar: false }), false, 'the list knows better');
+  assert.equal(polar('R1', {}, ['1', '1']), false, 'one pad in two pieces');
+});
+
+test('a name made to keep a pattern busy is read in no time', () => {
+  const t = performance.now();
+  for (const name of [`unconnected-(${'-Pad'.repeat(100_000)}`, `unconnected-(${'-Pad'.repeat(100_000)}x)y`, `Net-(${'-Pad'.repeat(100_000)}`, '/'.repeat(200_000), '~{'.repeat(200_000), '{slash'.repeat(100_000)]) netParts(netLabel(name));
+  assert.ok(performance.now() - t < 1000);
+});
+
+test('the box of a part on the bottom is turned over, then turned', () => {
+  const of = (side) => boardModel(boardData({ parts: [{ ref: 'J1', side, x: 10, y: 10, rotation: 90, box: [-1, -2, 1, 6] }] })).part('J1').bounds;
+  const near = (b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, Math.round(v * 1e6) / 1e6]));
+  assert.deepEqual(near(of('top')), { minX: 4, maxX: 12, minY: 9, maxY: 11 });
+  assert.deepEqual(near(of('bottom')), { minX: 8, maxX: 16, minY: 9, maxY: 11 });
+});
+
 test('a number that is there twice is its largest pad', () => {
   assert.deepEqual(small.pad('U1', 2).at, [7, 7]);
   assert.equal(small.pad('U1', '3'), null);
@@ -104,6 +135,7 @@ test('search: a reference first, then values, part numbers, nets', () => {
   assert.equal(model.search('c1').parts[0].ref, 'C1');
   assert.ok(model.search('100n').parts.every((p) => /100n/i.test(p.value)));
   assert.equal(small.search('x1').parts[0].ref, 'U1');
+  assert.deepEqual(small.search('by hand').parts.map((p) => p.ref), ['D1']);
   assert.equal(model.search('gnd').nets[0].name, 'GND');
   assert.deepEqual(model.search('  '), { parts: [], nets: [] });
   assert.deepEqual(model.search('zzzz'), { parts: [], nets: [] });

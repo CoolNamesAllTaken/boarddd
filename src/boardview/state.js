@@ -3,15 +3,16 @@
 //
 //   part=U1  pad=33   the part, one of its pads
 //   net=/SPI_MISO     a net on its own
-//   side=bottom       absent: the top
+//   side=bottom       absent: the side the part is on, without a part the top; side=top: a bottom part seen through the board
 //   look=xray         absent: the real board
 //   on=F.Cu,B.Cu      X-ray: the copper layers on show; absent: every one; -: none
 //   off=mask,silk     what is switched off (FACE_LAYERS, pin1, parts in 3D); paste, names, cover: `with=paste,names`
 //   z=cx,cy,w         the area on show (view2d formatRegion); absent: the whole board
+//   list=nets         the list of nets beside the board; absent: the parts
 //   dim=3d            in 3D; apart=0.5: its layers taken apart (0..1), in the X-ray
 import { formatRegion, formatSlider, parseRegion, parseSlider } from '../view2d/viewstate.js';
 
-export const LINK_KEYS = Object.freeze(['part', 'pad', 'net', 'side', 'look', 'on', 'off', 'with', 'z', 'dim', 'apart']);
+export const LINK_KEYS = Object.freeze(['part', 'pad', 'net', 'side', 'look', 'on', 'off', 'with', 'z', 'list', 'dim', 'apart']);
 /** What can be switched, and whether it is on at first. */
 export const SWITCHES = Object.freeze({ copper: true, holes: true, mask: true, silk: true, paste: false, pin1: true, names: false, parts: true, cover: false });
 
@@ -31,6 +32,7 @@ export function formatBoardState(s = {}) {
   if (extra.length) out.with = extra.join(',');
   const z = formatRegion(s.region);
   if (z) out.z = z;
+  if (s.list === 'nets') out.list = 'nets';
   if (s.dim === '3d') out.dim = '3d';
   const apart = formatSlider(s.apart, s.apart > 0);
   if (apart) out.apart = apart;
@@ -46,11 +48,12 @@ export function parseBoardState(params) {
   const part = text(get('part'));
   return {
     part, pad: part ? text(get('pad')) : null, net: part ? null : text(get('net')),
-    side: get('side') === 'bottom' ? 'bottom' : 'top',
+    side: ['top', 'bottom'].includes(get('side')) ? get('side') : null,
     look: get('look') === 'xray' ? 'xray' : 'real',
     layers: get('on') === '-' ? [] : words(get('on')),
     show,
     region: parseRegion(get('z')),
+    list: get('list') === 'nets' ? 'nets' : null,
     dim: get('dim') === '3d' ? '3d' : '2d',
     apart: parseSlider(get('apart')) ?? 0,
   };
