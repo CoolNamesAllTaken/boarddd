@@ -146,19 +146,22 @@ export function createBoardView(host, options = {}) {
     return solid;
   }
   function paintSolid() {
-    working(1);
+    working({ solid: jobs.solid + 1 });
     drawing = openSolid().then((made) => made?.show({ side: S.side, look: S.look, layers: shownLayers(), show: { ...S.show }, part: S.part, pad: S.pad, net: S.net, same: same(), apart: S.apart }))
-      .catch(() => {}).finally(() => working(-1));
+      .catch(() => {}).finally(() => working({ solid: jobs.solid - 1 }));
   }
   // drawing that takes a moment is shown to be going on
   let slow = null;
-  let going = 0;
-  function working(by) {
+  let going = false;
+  const jobs = { flat: false, solid: 0 }; // the 2D says when it starts and stops; the 3D is counted
+  function working(change) {
+    Object.assign(jobs, change);
     const was = going;
-    going = Math.max(0, going + by);
-    if (Boolean(was) === Boolean(going)) return;
+    going = jobs.flat || jobs.solid > 0;
+    if (was === going) return;
     clearTimeout(slow);
     if (going) slow = setTimeout(() => { busy.hidden = false; }, 250); else busy.hidden = true;
+    fade();
   }
   const dark = () => (root.dataset.theme ? root.dataset.theme === 'dark' : root.closest('[data-theme]') ? root.closest('[data-theme]').dataset.theme === 'dark' : Boolean(globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches));
 
@@ -235,12 +238,18 @@ export function createBoardView(host, options = {}) {
 
   // --- what is said over the board
   let noted = null;
-  /** Something about the drawing that passes. */
+  let passing = false;
+  /** Something about the drawing that passes: 4 seconds after the drawing is done, or a slow computer would never show it. */
   function note(words) {
     broken = words;
+    passing = true;
     say();
+    fade();
+  }
+  function fade() {
     clearTimeout(noted);
-    noted = setTimeout(() => { broken = ''; if (!destroyed) say(); }, 4000);
+    if (!passing || going) return; // working() comes back here
+    noted = setTimeout(() => { passing = false; broken = ''; if (!destroyed) say(); }, 4000);
   }
   function say(words = null) {
     let text = words;
@@ -420,7 +429,7 @@ export function createBoardView(host, options = {}) {
     later = setTimeout(() => { if (!destroyed) { const state = getState(); emit('change', { state, link: formatBoardState(state) }); } }, 200);
   }
   stage.on('view', changed);
-  stage.on('busy', (e) => working(e.busy ? 1 : -1));
+  stage.on('busy', (e) => working({ flat: e.busy }));
   stage.on('error', ({ error }) => {
     letGo();
     if (S.look === 'real') {

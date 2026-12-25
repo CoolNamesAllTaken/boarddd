@@ -125,6 +125,15 @@ test('a model that cannot be read, or no 3D at all: said, and the board is still
   await page.evaluate(() => open_({ models: { glb: new ArrayBuffer(50) }, state: { dim: '3d' } }));
   await expect(page.locator('.bdv-tag')).toHaveText('The 3D model can’t be read');
   expect((await state(page)).dim).toBe('3d');
+  await expect(page.locator('.bdv-tag')).toBeHidden({ timeout: 15_000 }); // it passes
+  // while something is drawn it stays, however long that takes
+  const during = await page.evaluate(async () => {
+    const slow = async () => { await new Promise((r) => setTimeout(r, 5500)); return { show: async () => {}, destroy() {}, setTheme() {}, report: () => ({ covers: [] }) }; };
+    open_({ solid: async (host, o) => { o.onProblem('Said early', new Error('x')); return slow(); }, state: { dim: '3d' } });
+    await new Promise((r) => setTimeout(r, 5000));
+    return document.querySelector('.bdv-tag').textContent;
+  });
+  expect(during).toBe('Said early');
   await page.evaluate(() => open_({ solid: async () => { throw new Error('no'); }, state: { dim: '3d', part: 'U2' } }));
   await expect(page.locator('.bdv-tag')).toHaveText('3D can’t be shown here');
   expect(await state(page)).toMatchObject({ dim: '2d', part: 'U2' });
