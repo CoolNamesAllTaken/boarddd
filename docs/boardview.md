@@ -104,7 +104,7 @@ f); `picture(bounds, show, under)` returns the canvas, usually `facePicture()`'s
 
 `view.link()` and the `change` event give what is on show as short strings; only what differs from a freshly opened board.
 
-`part` `pad` `net` · `side=bottom` · `look=xray` · `on=F.Cu,In1.Cu` (X-ray layers) · `off=mask,silk` `with=paste,names`
+`part` `pad` `net` · `side=bottom` (without it: the side the part is on, else the top) · `look=xray` · `on=F.Cu,In1.Cu` (X-ray layers) · `off=mask,silk` `with=paste,names`
 (switches) · `z=cx,cy,w` (the area on show) · `dim=3d` `apart=0.5`
 
 `parseBoardState(params)` reads them back and leaves out what it can't read. A part, pad or net that the board doesn't have

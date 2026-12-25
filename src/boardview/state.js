@@ -3,7 +3,7 @@
 //
 //   part=U1  pad=33   the part, one of its pads
 //   net=/SPI_MISO     a net on its own
-//   side=bottom       absent: the top
+//   side=bottom       absent: the side the part is on, without a part the top; side=top: a bottom part seen through the board
 //   look=xray         absent: the real board
 //   on=F.Cu,B.Cu      X-ray: the copper layers on show; absent: every one; -: none
 //   off=mask,silk     what is switched off (FACE_LAYERS, pin1, parts in 3D); paste, names, cover: `with=paste,names`
@@ -46,7 +46,7 @@ export function parseBoardState(params) {
   const part = text(get('part'));
   return {
     part, pad: part ? text(get('pad')) : null, net: part ? null : text(get('net')),
-    side: get('side') === 'bottom' ? 'bottom' : 'top',
+    side: ['top', 'bottom'].includes(get('side')) ? get('side') : null,
     look: get('look') === 'xray' ? 'xray' : 'real',
     layers: get('on') === '-' ? [] : words(get('on')),
     show,

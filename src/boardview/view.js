@@ -417,17 +417,20 @@ export function createBoardView(host, options = {}) {
     if (asked || 'part' in s || 'net' in s) select(asked ? s : null, { quiet: true });
     const found = !asked || S.part || S.net;
     const lost = found && s.part && s.pad && !S.pad;
-    set({ side: s.side ?? undefined, look: s.look ?? undefined, layers: s.layers, show: s.show, dim: s.dim, apart: s.apart });
+    // a link that names no side: the part's own, else the top
+    set({ side: s.side ?? ('side' in s ? S.part?.side ?? 'top' : undefined), look: s.look ?? undefined, layers: s.layers, show: s.show, dim: s.dim, apart: s.apart });
     if (s.region !== undefined) stage.setRegion(s.region);
     if (s.region === null && asked && found) reveal();
     if (!found) problem = `${asked} is not on this board`;
     else if (lost) problem = `${s.part} has no pad ${s.pad}`;
     say();
   }
+  /** The state as a link; a part on the bottom that is looked at from the top says so. */
+  const linkNow = () => ({ ...formatBoardState(getState()), ...(S.part?.side === 'bottom' && S.side === 'top' ? { side: 'top' } : {}) });
   let later = null;
   function changed() {
     clearTimeout(later);
-    later = setTimeout(() => { if (!destroyed) { const state = getState(); emit('change', { state, link: formatBoardState(state) }); } }, 200);
+    later = setTimeout(() => { if (!destroyed) emit('change', { state: getState(), link: linkNow() }); }, 200);
   }
   stage.on('view', changed);
   stage.on('busy', (e) => working({ flat: e.busy }));
@@ -452,7 +455,7 @@ export function createBoardView(host, options = {}) {
     /** Asks `links` and `facts` again for the card on show: what a page knows about a part has changed. */
     refresh: () => panel.refresh(),
     /** The state as a link's parameters: { part: 'U1', side: 'bottom', ... }. */
-    link: () => formatBoardState(getState()),
+    link: linkNow,
     zoomTo, fit,
     setTheme(next) { if (next) root.dataset.theme = next; else delete root.dataset.theme; solidNow?.setTheme(dark() ? 'dark' : 'light'); },
     /** Resolves once what is on show is drawn. */

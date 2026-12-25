@@ -130,6 +130,17 @@ test('a link opens what it names; what the board does not have is said', async (
   await open(page, { part: 'U2', pad: '3', look: 'xray', off: 'silk' });
   expect(await state(page)).toMatchObject({ part: 'U2', pad: '3', look: 'xray' });
   expect(await page.evaluate(() => view.link())).toMatchObject({ part: 'U2', pad: '3', look: 'xray', off: 'silk' });
+  // a part on the bottom opens from below; seen through from the top, the link says so and opens the same way
+  await page.evaluate(async () => { const parts = data.parts.map((p) => (p.ref === 'J8' ? { ...p, side: 'bottom' } : p)); await open_({ data: { ...data, parts } }); });
+  await page.evaluate(() => view.setState(boardview.parseBoardState({ part: 'J8' })));
+  expect(await state(page)).toMatchObject({ part: 'J8', side: 'bottom' });
+  await page.getByRole('button', { name: 'Top side' }).click();
+  const through = await page.evaluate(() => view.link());
+  expect(through).toMatchObject({ part: 'J8', side: 'top' });
+  await page.evaluate((l) => { view.setState(boardview.parseBoardState({ side: 'bottom' })); view.setState(boardview.parseBoardState(l)); }, through);
+  expect(await state(page)).toMatchObject({ part: 'J8', side: 'top' });
+  await page.evaluate(() => { view.setState({ side: 'bottom' }); view.setState(boardview.parseBoardState({ net: 'GND' })); });
+  expect((await state(page)).side).toBe('top');
   await page.evaluate(() => view.setState(boardview.parseBoardState({ part: 'U999' })));
   await expect(page.locator('.bdv-tag')).toHaveText('U999 is not on this board');
   await page.evaluate(() => view.setState(boardview.parseBoardState({ part: 'U2', pad: '999' })));

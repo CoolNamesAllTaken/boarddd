@@ -151,7 +151,10 @@ export declare function createCopperPainter(model: BoardModel): CopperPainter;
 // --- state.js: a link
 export type SwitchName = FaceLayer | 'pin1' | 'names' | 'parts' | 'cover';
 export type BoardViewState = {
-  part?: string | null; pad?: string | null; net?: string | null; side?: BoardSide; look?: 'real' | 'xray';
+  part?: string | null; pad?: string | null; net?: string | null;
+  /** null: the side the part is on, without a part the top. */
+  side?: BoardSide | null;
+  look?: 'real' | 'xray';
   /** X-ray: the copper layers on show; null: every one. */
   layers?: string[] | null;
   show?: Partial<Record<SwitchName, boolean>>;
