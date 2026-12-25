@@ -278,7 +278,8 @@ test('in a closed frame: no network, no origin, the board handed in as bytes', a
   await page.goto('/test/browser/pages/boardview-frame.html');
   await page.waitForFunction(() => window.ready);
   const html = await boardviewFrame({ html: true });
-  await page.evaluate(([h, zip]) => window.start(h, zip, { link: { part: 'U2' }, theme: 'dark', links: { part: [{ id: 'record', label: 'Part' }] } }), [html, [...boardZip()]]);
+  await page.route('**/board.zip', (route) => route.fulfill({ body: Buffer.from(boardZip()) }));
+  await page.evaluate(async (h) => window.start(h, await (await fetch('/board.zip')).arrayBuffer(), { link: { part: 'U2' }, theme: 'dark', links: { part: [{ id: 'record', label: 'Part' }] } }), html);
   const last = (type) => page.evaluate((t) => window.said.filter((s) => s.type === t).at(-1), type);
   await expect.poll(() => last('opened'), { timeout: 60_000 }).toMatchObject({ name: 'RoyalBlue54L Feather', parts: 71, origin: 'null' });
   const frame = page.frameLocator('iframe');

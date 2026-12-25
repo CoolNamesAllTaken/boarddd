@@ -5,7 +5,7 @@
 <script type="module">
   // The page around the frame: it has the bytes, the frame has nothing. The frame's file and the board come from the test.
   window.said = [];
-  window.start = async (html, boardBytes, more = {}) => {
+  window.start = async (html, board, more = {}) => {
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts');
     const policy = "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src blob: data:";
@@ -14,7 +14,7 @@
     addEventListener('message', (event) => {
       if (event.source !== frame.contentWindow) return;
       window.said.push({ ...event.data, origin: event.origin });
-      if (event.data.type === 'ready') window.tell({ type: 'open', wasm, board: new Uint8Array(boardBytes).buffer, ...more });
+      if (event.data.type === 'ready') window.tell({ type: 'open', wasm, board, ...more });
     });
     frame.srcdoc = html.replace('<meta charset="utf-8">', `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">`);
     document.body.append(frame);

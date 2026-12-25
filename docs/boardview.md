@@ -1,0 +1,113 @@
+# `boarddd/boardview`: the board viewer
+
+One board in a page: its two faces as they come back from the fab, an X-ray of every copper layer, its parts and nets.
+Press a part, a pad or a trace on the board, or find it in the list beside it: the other follows. No framework, no build
+step. It fetches nothing and stores nothing: the page hands in the data and keeps a link if it wants one.
+
+```js
+import { createBoardView, parseBoardState, readBoardZip } from 'boarddd/boardview';
+
+const data = await readBoardZip(bytes);                    // or boardData({...}), or boardFromGerbers(files)
+const view = createBoardView(host, { data, state: parseBoardState(new URLSearchParams(location.hash.slice(1))) });
+view.on('change', ({ link }) => history.replaceState(null, '', `#${new URLSearchParams(link)}`));
+view.select({ part: 'U1', pad: 33 });                      // or { net: 'GND' }, or null
+```
+
+`examples/boardview.html` is that page, on KiCad's RoyalBlue54L-Feather. `host` needs a height.
+
+## What it does
+
+| | mouse, finger | key |
+|---|---|---|
+| choose a part, its pad and net, a trace's net | press it on the board or in the list | |
+| the next of the same parts | press the row again | `N` `P` |
+| find a part (reference, value, number) or a net | the box over the list | `/`, `Enter` |
+| top, bottom (turned over) | Top, Bottom | `T` `B` |
+| the real board, all copper layers | Real, X-ray | `X` |
+| layers, pin 1 marks, names on or off | ▤ | `L` |
+| measure between two points | ruler | `M` |
+| move, zoom | drag, wheel, two fingers | arrows, `+` `-` |
+| the whole board, the chosen part | the corners, the target on the card | `0` `Z` |
+| let go | ✕ | `Esc` |
+
+- A net lights up over the dimmed board: bright on the layers in view, fainter on the others.
+- Parts of the same kind (number or value, and package) are lit up with the chosen one.
+- Pin 1 is marked where it matters: more than two pads, or two that differ (a diode, an LED, a polarized capacitor). A
+  part's own `polar` overrides that. `pin1` absent: pad 1 (or A1). `pin1: null`: not known, and no mark.
+- Under 640 px of its own width (not the window's) the list goes below the board.
+- What the files don't have is said ("No net names in the files"), never made up.
+- Without WebGL the real faces can't be drawn; the X-ray needs only a 2D canvas and takes over.
+
+## The data
+
+All in board mm, y up, seen from the top; the bottom is not mirrored.
+
+| | |
+|---|---|
+| `boardData({ name, colors, outline, holes, top, bottom, copper, parts, ... })` | from pieces. `top`, `bottom`: faces as below. `copper`: `boarddd/copper@1` ([copper.md](copper.md)). `parts`: `{ ref, value, mpn, description, package, side, x, y, rotation, fitted, pin1, polar, height_mm, box }`, or a board@1's `components`. `box` is `[x0, y0, x1, y1]` about the part's origin, unturned; without it, the box round its pads |
+| `readBoardZip(bytes)` | from the zip a server writes: `board.json` (`name`, `outline`, `holes`, `thickness_mm`, `colors`, `missing`), `top\|bottom/{copper,mask,silk,paste}.gbr`, `nets.json` (copper@1), `parts.json`. Other files are left alone |
+| `boardFromGerbers([{ name, text }], { parts, colors, size })` | from fab files. Names of nets and parts come from the Gerbers' X2 attributes |
+| `boardModel(data)` | the index the viewer works on: `part`, `pads`, `net`, `goesTo(net)`, `same(ref)`, `copperAt`, `partAt`, `search` |
+
+A drawing sheet plotted on the outline layer is not taken for the board: the job file's size decides, or `size`, or else the
+smallest outline that holds the holes.
+
+## The picture of a face, for other pages
+
+`facePicture()` is the one piece that draws a side of a board, for a page that wants it under a part, on a 3D sheet or in
+print; the viewer uses it too.
+
+```js
+const canvas = await facePicture(renderer, face, { bounds, show: ['copper', 'holes', 'mask'], palette: { mask: 'black' } });
+```
+
+`renderer` is a `GerberRenderer`, a promise of one, or a function that returns either. `face` is `{ side, outline: { board,
+cutouts }, holes: [{ x, y, d, plated, filled, x2?, y2? }], layers: { copper, mask, silk, paste } }` with Gerber text.
+`show` takes from `FACE_LAYERS`; `FACE_AT_FIRST` is everything but the paste. The canvas is at most `maxPx` (1600) at up to
+`pxPerMm` (100), or exactly `width` × `height`. The bottom is drawn as seen from the top: whoever shows it turns it over.
+`faceContent(renderer, face, { show, palette })` is the same picture as content for a `boarddd/view2d` stage, drawn again
+at every zoom.
+
+## A link
+
+`view.link()` and the `change` event give what is on show as short strings; only what differs from a freshly opened board.
+
+`part` `pad` `net` · `side=bottom` · `look=xray` · `on=F.Cu,In1.Cu` (X-ray layers) · `off=mask,silk` `with=paste,names`
+(switches) · `z=cx,cy,w` (the area on show)
+
+`parseBoardState(params)` reads them back and leaves out what it can't read. A part, pad or net that the board doesn't have
+is said over the board. Which design it is stays the page's business.
+
+## In a closed frame
+
+For a page that must not trust what draws customer files: a frame with `sandbox="allow-scripts"` has no origin, no storage and,
+by its policy, no network. The page fetches the board and the renderer's wasm and hands both in.
+
+```sh
+node scripts/build-boardview-frame.mjs --out boardview-frame.html      # one file; .js: the script alone
+```
+
+Policy: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src blob: data:`.
+Messages, all `{ boardview: 1, type, ... }`:
+
+| to the frame | |
+|---|---|
+| `open` | `wasm`, `board` (ArrayBuffers: `wasm_gerber_processor_bg.wasm`, the zip); `link`, `theme`, `list`, `links: { part: [{ id, label }], net: [...] }` |
+| `show` | `link` |
+| `theme` | `light`, `dark` or null |
+
+| from the frame | |
+|---|---|
+| `ready` | it listens: send `open` |
+| `opened` | `name`, `parts`, `nets`, `missing` |
+| `change` | `link` |
+| `select` | `part`, `pad`, `net` |
+| `follow` | a button of `links` was pressed: `id`, and `part`, `mpn`, `value` or `net` |
+| `error` | `message` |
+
+## Looks
+
+Colors are CSS variables on `.bdv` (`--bdv-bg`, `--bdv-card`, `--bdv-fg`, `--bdv-muted`, `--bdv-line`, `--bdv-accent`,
+`--bdv-mark`, `--bdv-pin`, ...); light at first, dark by the system or `data-theme="dark"` on the viewer or above it.
+`links: (item) => [{ label, href }]` puts links on a part's or a net's card. Under a policy without inline styles:
+`injectCss: false`, with `BOARD_VIEW_CSS` and view2d's `STAGE_CSS` in the page's stylesheet.
