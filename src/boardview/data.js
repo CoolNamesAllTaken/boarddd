@@ -9,6 +9,7 @@ import { createZipBytesJobTree } from '../gerber/odb-zip.js';
 
 const SIDES = ['top', 'bottom'];
 const PAINTED = ['copper', 'mask', 'silk', 'paste'];
+const NET_NAMES = ['x2', 'mixed', 'geometry']; // boarddd.connectivity's words: all named by the files, some, none
 const MISSING = { copper: 'No copper in the files', mask: 'No soldermask in the files', silk: 'No silkscreen in the files', paste: 'No solder paste in the files' };
 
 const point = (p) => (Array.isArray(p) && p.length >= 2 && p.every(Number.isFinite) ? [p[0], p[1]] : null);
@@ -70,7 +71,8 @@ function onePart(p) {
  *   parts    [{ ref, value, mpn, description, note (a word beside it in the list, 'by hand'), package, side, x, y, rotation, fitted, pin1, box, pads: { number: net } }], or
  *            board@1 components; without it, one part per reference the pads name
  *   models   for the 3D view: { glb } (bytes of the design tool's model), or a function that returns it
- * Returns { name, revision, thickness_mm, colors, outline, holes, bounds, faces: { top, bottom }, copper, parts, models, missing }.
+ * Returns { name, revision, thickness_mm, colors, outline, holes, bounds, faces: { top, bottom }, copper, netNames, parts, models, missing };
+ * `netNames`: whether the files name the nets, as the copper's `meta.names` says it; null: not said, taken as named.
  */
 export function boardData({ name = '', revision = '', thickness_mm = null, colors = {}, outline = null, holes = null, top = null, bottom = null, copper = null, parts = null, models = null, missing = {} } = {}) {
   const given = { top, bottom };
@@ -94,7 +96,7 @@ export function boardData({ name = '', revision = '', thickness_mm = null, color
   if (!list.length) gaps.parts = gaps.parts || 'No parts in the files';
   const bounds = (rings && boxOf(rings.board)) || (copper && copperBox(copper)) || (drilled.length ? boxOf(drilled.map((h) => [h.x, h.y])) : null) || { minX: 0, maxX: 100, minY: 0, maxY: 100 };
   if (!rings) gaps.outline = gaps.outline || 'No board outline in the files';
-  return { name: text(name), revision: text(revision), thickness_mm, colors: colors ?? {}, outline: rings, holes: drilled, bounds, faces, copper, parts: list, models, missing: gaps };
+  return { name: text(name), revision: text(revision), thickness_mm, colors: colors ?? {}, outline: rings, holes: drilled, bounds, faces, copper, netNames: NET_NAMES.includes(copper?.meta?.names) ? copper.meta.names : null, parts: list, models, missing: gaps };
 }
 
 function copperBox(copper) {

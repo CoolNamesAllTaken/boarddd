@@ -89,6 +89,8 @@ export type BoardData = {
   outline: { board: Point[]; cutouts: Point[][] } | null; holes: FaceHole[]; bounds: Bounds;
   faces: Record<BoardSide, BoardFace>; copper: Copper | null; parts: BoardPart[]; models: BoardModelsSource;
   /** What the files don't have, in words: { nets?, parts?, outline?, ... }. */
+  /** Whether the files name the nets: all ('x2'), some ('mixed'), none ('geometry': traced from the copper); null: not said. */
+  netNames: 'x2' | 'mixed' | 'geometry' | null;
   missing: Record<string, string>;
 };
 export declare function boardData(input?: BoardInput): BoardData;

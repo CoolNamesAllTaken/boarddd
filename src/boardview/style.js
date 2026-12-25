@@ -84,6 +84,7 @@ export const BOARD_VIEW_CSS = `
 .bdv-refs button:hover { color: var(--bdv-fg); text-decoration: underline; }
 .bdv-refs button[aria-current=true] { background: var(--bdv-on); color: #fff; }
 .bdv-none { padding: 14px 12px; color: var(--bdv-muted); }
+.bdv-hint { margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--bdv-line); color: var(--bdv-muted); }
 .bdv-same { fill: var(--bdv-mark); fill-opacity: .28; stroke: var(--bdv-mark); stroke-width: 1.6; }
 .bdv-hot { fill: none; stroke: #fff; stroke-width: 2; stroke-dasharray: 4 3; }
 .bdv-pin1 { fill: var(--bdv-pin); stroke: #fff; stroke-width: 1.4; }

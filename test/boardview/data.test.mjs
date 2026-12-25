@@ -66,6 +66,13 @@ test('why something is missing is said in the server\'s words', async () => {
   assert.equal(seen.faces.top.missing.copper, undefined);
 });
 
+test('whether the files name the nets is taken from the copper, in three words only', async () => {
+  const d = royalBlue();
+  const seen = async (meta) => (await readBoardZip(zip({ 'board.json': JSON.stringify({ outline: d.outline }), 'nets.json': JSON.stringify({ ...d.copper, meta }) }))).netNames;
+  assert.deepEqual([await seen({ names: 'geometry' }), await seen({ names: 'mixed' }), await seen({ names: 'x2' })], ['geometry', 'mixed', 'x2']);
+  assert.deepEqual([await seen({}), await seen({ names: '<b>' }), await seen(null), d.netNames], [null, null, null, null], 'not said');
+});
+
 test('a file that is no board file, or a broken one, says so', async () => {
   await assert.rejects(readBoardZip(zip({ 'a.txt': 'x' })), /no board\.json/);
   await assert.rejects(readBoardZip(boardZip(undefined, { 'parts.json': '{' })), /parts\.json in the board file can't be read/);

@@ -145,6 +145,11 @@ and `worker-src blob:` for a Draco-compressed model. Messages, all `{ boardview:
 | `free` | after that press (a right click too) nothing in the frame waits for typing: the page may take the focus back; may come more than once for one press |
 | `error` | `message` |
 
+**Nets without names.** Gerbers without X2 attributes name no nets; `boarddd.connectivity` traces them from the copper as N1, N2 …
+A server says so in `nets.json`: `meta: { names: 'x2' | 'mixed' | 'geometry' }` (its summary's word). The list of nets and a search
+that finds nothing then say that the files name none, or not all: nobody shall look for a name that can't be there. Without the word
+nothing is said, and the viewer never guesses by the name (a designer may call a net N1).
+
 **The nets later.** `nets.json` and the inner layers are most of a board file. A page can hand in the file without them and
 `later: ['nets']` (in the frame's `open`, or as an option of `createBoardView`): the faces, parts and pin 1 are there, X-ray and the list
 of nets stay pressable. When somebody presses one, or a link asks for a net, `more` comes with the link of what was wanted: open the

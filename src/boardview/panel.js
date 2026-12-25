@@ -16,6 +16,12 @@ const asList = (given) => (Array.isArray(given) ? given.filter((one) => one && t
 
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** What the list and the search say when the files name no nets, or not all: nobody shall look for a name that can't be there. */
+const UNNAMED = {
+  geometry: { list: 'Traced from the copper: the files name no nets', search: 'The files name no nets' },
+  mixed: { list: 'Some nets have no name in the files: N1, N2 …', search: 'The files don’t name every net' },
+};
+
 /**
  * The panel in `host`. `act`: { select({ part, pad, net }), zoom(), clear(), hover(part), follow(link) }; `links(item)`: what
  * `later`: the nets can still be handed in; the list says so and a press on its tab asks (`act.more()`).
@@ -60,6 +66,7 @@ export function createPanel(host, model, act, { links = null, facts = null, late
   const netRow = (n) => h('div', { class: 'bdv-row is-net', data: { net: n.name } },
     button({ class: 'bdv-main-row', tabindex: -1, title: n.name, on: { click: () => act.select({ net: n.name }) } }, h('span', {}, netText(n.name)), h('small', { text: count(n.padCount, 'pad') })));
 
+  const unnamed = UNNAMED[model.data.netNames];
   function draw() {
     const rows = [];
     const nothing = (words) => h('p', { class: 'bdv-none', text: words });
@@ -71,11 +78,12 @@ export function createPanel(host, model, act, { links = null, facts = null, late
       for (const [key, group] of groups) rows.push(groupRow(group, `q${key}`));
       if (found.nets.length) rows.push(h('h3', { text: 'Nets' }));
       rows.push(...found.nets.map(netRow));
-      if (!rows.length) rows.push(nothing('Nothing by that name'));
+      if (!rows.length) rows.push(nothing(unnamed ? `Nothing by that name. ${unnamed.search}` : 'Nothing by that name'));
     } else if (tab === 'parts') {
       rows.push(...model.groups.map((g) => groupRow(g, g[0].ref)));
       if (!rows.length) rows.push(nothing(model.data.missing.parts ?? 'No parts'));
     } else {
+      if (unnamed && model.nets.length) rows.push(h('p', { class: 'bdv-hint', text: unnamed.list }));
       rows.push(...model.nets.filter((n) => !n.unconnected).map(netRow));
       if (!rows.length) rows.push(nothing(later ? 'Not loaded yet' : model.data.missing.nets ?? 'No nets'));
     }
