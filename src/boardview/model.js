@@ -202,7 +202,7 @@ export function boardModel(data) {
       .sort((a, b) => a.s - b.s || natural(name(a.item), name(b.item))).slice(0, limit).map((r) => r.item);
     const fuzzy = (n) => { const s = netScore(n.label, q); return s != null && s <= 3 ? s : null; };
     return {
-      parts: rank(parts, (p) => rate([p.ref, p.value, p.mpn, p.package, p.description]), (p) => p.ref),
+      parts: rank(parts, (p) => rate([p.ref, p.value, p.mpn, p.package, p.note, p.description]), (p) => p.ref),
       nets: rank(netList, fuzzy, (n) => n.label),
     };
   }

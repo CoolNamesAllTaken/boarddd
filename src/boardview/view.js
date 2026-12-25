@@ -224,7 +224,7 @@ export function createBoardView(host, options = {}) {
       })), ...(S.dim === '3d' ? [] : ['silk', 'paste'].map(plain))]
       : FACE_LAYERS.map(plain);
     const slider = S.dim === '3d' && S.look === 'xray' ? h('label', { class: 'bdv-apart', title: 'Take the layers apart' }, 'Apart',
-      h('input', { type: 'range', min: 0, max: 1, step: 0.02, 'aria-label': 'Layers apart', data: { switch: 'apart' }, on: { input: (e) => { S.apart = Number(e.target.value); paint(); changed(); } } })) : null;
+      h('input', { class: 'bdv-range', type: 'range', min: 0, max: 1, step: 0.02, 'aria-label': 'Layers apart', data: { switch: 'apart' }, on: { input: (e) => { S.apart = Number(e.target.value); paint(); changed(); } } })) : null;
     if (slider) slider.lastChild.value = String(S.apart);
     pop.replaceChildren(...drawn, ...(slider ? [h('hr'), slider] : []), h('hr'), ...(S.dim === '3d' ? ['parts', ...(solidNow?.report().covers.length ? ['cover'] : []), 'pin1'] : ['pin1', 'names']).map(plain));
     if (focus) [...pop.children].find((n) => n.dataset?.switch === focus)?.focus();

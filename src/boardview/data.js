@@ -41,6 +41,7 @@ function onePart(p) {
     value: text(p.value),
     mpn: Array.isArray(p.mpn) ? text(p.mpn[0]?.mpn ?? p.mpn[0]) : text(p.mpn),
     description: text(p.description),
+    note: text(p.note),
     package: text(p.package ?? p.footprint).replace(/^.*:/, ''),
     side: p.side === 'bottom' ? 'bottom' : 'top',
     x: Number.isFinite(p.x) ? p.x : null,
@@ -62,7 +63,7 @@ function onePart(p) {
  *   holes    [{ x, y, d, plated, filled, x2?, y2? }], else a face's
  *   top, bottom  a face as facePicture() takes it
  *   copper   boarddd/copper@1 (nets, tracks, pads): without it there are no nets and no X-ray
- *   parts    [{ ref, value, mpn, description, package, side, x, y, rotation, fitted, pin1, box, pads: { number: net } }], or
+ *   parts    [{ ref, value, mpn, description, note (a word beside it in the list, 'by hand'), package, side, x, y, rotation, fitted, pin1, box, pads: { number: net } }], or
  *            board@1 components; without it, one part per reference the pads name
  *   models   for the 3D view: { glb } (bytes of the design tool's model), or a function that returns it
  * Returns { name, revision, thickness_mm, colors, outline, holes, bounds, faces: { top, bottom }, copper, parts, models, missing }.

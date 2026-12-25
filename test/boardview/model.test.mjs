@@ -19,7 +19,7 @@ const small = boardModel(boardData({
   },
   parts: [
     { ref: 'U1', value: 'AMP', mpn: 'X1', side: 'top', x: 7, y: 5, rotation: 90, box: [-1, -3, 4, 3], pads: {} },
-    { ref: 'D1', value: '1N4148', side: 'bottom', x: 26.5, y: 5, rotation: 0, box: [-2.5, -1, 2.5, 1] },
+    { ref: 'D1', value: '1N4148', note: 'by hand', side: 'bottom', x: 26.5, y: 5, rotation: 0, box: [-2.5, -1, 2.5, 1] },
     { ref: 'PCB1', value: 'edge', side: 'top', x: 20, y: 10, box: [-20, -10, 20, 10] },
   ],
 }));
@@ -104,6 +104,7 @@ test('search: a reference first, then values, part numbers, nets', () => {
   assert.equal(model.search('c1').parts[0].ref, 'C1');
   assert.ok(model.search('100n').parts.every((p) => /100n/i.test(p.value)));
   assert.equal(small.search('x1').parts[0].ref, 'U1');
+  assert.deepEqual(small.search('by hand').parts.map((p) => p.ref), ['D1']);
   assert.equal(model.search('gnd').nets[0].name, 'GND');
   assert.deepEqual(model.search('  '), { parts: [], nets: [] });
   assert.deepEqual(model.search('zzzz'), { parts: [], nets: [] });

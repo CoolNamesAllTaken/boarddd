@@ -77,6 +77,7 @@ export const BOARD_VIEW_CSS = `
 .bdv-row > button { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 8px; width: 100%; min-height: 26px; border: 0; padding: 0; background: none; text-align: left; align-items: baseline; }
 .bdv-row > button b { text-align: right; font-variant-numeric: tabular-nums; }
 .bdv-row small { color: var(--bdv-muted); font-size: 12px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bdv-row .bdv-note { padding: 0 6px; border: 1px solid var(--bdv-accent); border-radius: 9px; color: var(--bdv-accent); }
 .bdv-row.is-net > button { grid-template-columns: minmax(0, 1fr) auto; }
 .bdv-refs { display: flex; flex-wrap: wrap; gap: 0 2px; margin-left: 30px; }
 .bdv-refs button { min-width: 24px; min-height: 24px; padding: 1px 5px; border: 0; border-radius: 6px; background: none; color: var(--bdv-muted); font-size: 13px; }

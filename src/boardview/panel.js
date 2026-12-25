@@ -24,7 +24,7 @@ export function createPanel(host, model, act, { links = null, facts = null } = {
   const open = new Set(); // groups whose references are all shown
 
   const card = h('section', { class: 'bdv-card', hidden: true, 'aria-label': 'Chosen' });
-  const input = h('input', { type: 'search', placeholder: 'C5, 100nF, SPI…', 'aria-label': 'Find a part or a net', autocomplete: 'off', spellcheck: 'false', title: 'Find a part or a net ( / )' });
+  const input = h('input', { class: 'bdv-input', type: 'search', placeholder: 'C5, 100nF, SPI…', 'aria-label': 'Find a part or a net', autocomplete: 'off', spellcheck: 'false', title: 'Find a part or a net ( / )' });
   const find = h('label', { class: 'bdv-find' }, icon('search'), input);
   const tabs = {
     parts: button({ 'aria-label': 'Parts', on: { click: () => show('parts') } }, `Parts ${model.parts.length}`),
@@ -45,8 +45,8 @@ export function createPanel(host, model, act, { links = null, facts = null } = {
     if (!all) refs.push(button({ tabindex: -1, title: 'Show them all', on: { click: (e) => { e.stopPropagation(); open.add(key); row.replaceWith(groupRow(group, key)); mark(); } } }, `+${group.length - SHOWN}`));
     const name = first.value || first.mpn || first.package || first.ref;
     const row = h('div', { class: 'bdv-row', data: { refs: ` ${group.map((p) => p.ref).join(' ')} ` } },
-      button({ class: 'bdv-main-row', title: [name, first.mpn !== name && first.mpn, first.description, !first.fitted && 'Not fitted'].filter(Boolean).join('\n'), 'aria-label': `${group.length} × ${name}`, tabindex: -1, on: { click: () => act.select({ part: nextOf(group) }) } },
-        h('b', { text: group.length }), h('span', { text: first.fitted ? name : `${name} (not fitted)` }), h('small', { text: first.package === name ? '' : first.package.replace(/_\d+Metric.*$/, '') })),
+      button({ class: 'bdv-main-row', title: [name, first.mpn !== name && first.mpn, first.note, first.description, !first.fitted && 'Not fitted'].filter(Boolean).join('\n'), 'aria-label': `${group.length} × ${name}`, tabindex: -1, on: { click: () => act.select({ part: nextOf(group) }) } },
+        h('b', { text: group.length }), h('span', { text: first.fitted ? name : `${name} (not fitted)` }), first.note ? h('small', { class: 'bdv-note', text: first.note }) : h('small', { text: first.package === name ? '' : first.package.replace(/_\d+Metric.*$/, '') })),
       h('div', { class: 'bdv-refs' }, refs));
     return row;
   }

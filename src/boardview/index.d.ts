@@ -48,6 +48,8 @@ export type PartInput = {
   /** A part number, or board@1's list of them. */
   mpn?: string | Array<{ mpn?: string } | string> | null;
   description?: string | null;
+  /** A word beside the part in the list ('by hand'); the search finds it. */
+  note?: string | null;
   package?: string | null;
   footprint?: string | null;
   side?: BoardSide;
@@ -68,7 +70,7 @@ export type PartInput = {
   pads?: Record<string, string> | null;
 };
 export type BoardPart = {
-  ref: string; value: string; mpn: string; description: string; package: string; side: BoardSide;
+  ref: string; value: string; mpn: string; description: string; note: string; package: string; side: BoardSide;
   x: number | null; y: number | null; rotation: number | null; fitted: boolean; pin1: Point | null | undefined; polar: boolean | null;
   height_mm: number | null; box: [number, number, number, number] | null; pads: Record<string, string> | null;
 };

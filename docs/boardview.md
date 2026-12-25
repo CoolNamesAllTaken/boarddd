@@ -47,7 +47,7 @@ All in board mm, y up, seen from the top; the bottom is not mirrored.
 
 | | |
 |---|---|
-| `boardData({ name, colors, outline, holes, top, bottom, copper, parts, ... })` | from pieces. `top`, `bottom`: faces as below. `copper`: `boarddd/copper@1` ([copper.md](copper.md)). `parts`: `{ ref, value, mpn, description, package, side, x, y, rotation, fitted, pin1, polar, height_mm, box }`, or a board@1's `components`. `box` is `[x0, y0, x1, y1]` about the part's origin, unturned; without it, the box round its pads |
+| `boardData({ name, colors, outline, holes, top, bottom, copper, parts, ... })` | from pieces. `top`, `bottom`: faces as below. `copper`: `boarddd/copper@1` ([copper.md](copper.md)). `parts`: `{ ref, value, mpn, description, note, package, side, x, y, rotation, fitted, pin1, polar, height_mm, box }`, or a board@1's `components`. `box` is `[x0, y0, x1, y1]` about the part's origin, unturned; without it, the box round its pads. `note`: a word beside the part in the list ("by hand") |
 | `readBoardZip(bytes)` | from the zip a server writes: `board.json` (`name`, `outline`, `holes`, `thickness_mm`, `colors`, `missing`), `top\|bottom/{copper,mask,silk,paste}.gbr`, `nets.json` (copper@1), `parts.json`. Other files are left alone |
 | `models` in `boardData()`, or `board.glb` in the zip | the design tool's 3D model, for the 3D view |
 | `boardFromGerbers([{ name, text }], { parts, colors, size })` | from fab files. Names of nets and parts come from the Gerbers' X2 attributes |

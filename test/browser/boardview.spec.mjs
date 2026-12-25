@@ -240,7 +240,7 @@ test('a page with styles of its own (Bootstrap and the like) does not reach into
     return [of('.bdv-find input', 'borderTopWidth', 'paddingLeft', 'backgroundColor', 'boxShadow'), of('.bdv-facts dt', 'fontWeight'), of('.bdv-facts dd', 'marginBottom', 'whiteSpace'), of('.bdv-card h2', 'marginBottom', 'fontSize')]; });
   await page.evaluate(() => view.select({ part: 'U2' }));
   const before = await look();
-  await page.addStyleTag({ content: 'dt { font-weight: 700; } dd { margin-bottom: .5rem; margin-left: 0; } h2 { margin-bottom: .5rem; font-size: 2rem; } input[type=search], input:not([type=checkbox]) { border: 1px solid red; padding: 6px 12px; background: pink; box-shadow: 0 0 3px red; border-radius: 6px; }' });
+  await page.addStyleTag({ content: 'dt { font-weight: 700; } dd { margin-bottom: .5rem; margin-left: 0; } h2 { margin-bottom: .5rem; font-size: 2rem; } input[type=search], input:not([class]):not([type=checkbox]):not([type=radio]):not([type=file]) { border: 1px solid red; padding: 6px 12px; background: pink; box-shadow: 0 0 3px red; border-radius: 6px; }' });
   expect(await look()).toEqual(before);
 });
 
