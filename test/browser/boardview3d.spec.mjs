@@ -109,7 +109,7 @@ test('no model: blocks of the height the list gives, nothing where there is none
   await page.evaluate(async () => {
     const { minX, minY, maxX, maxY } = data.bounds;
     const lid = { ref: 'LID1', value: 'Lid', side: 'top', x: minX, y: minY, rotation: 0, fitted: true, box: [1, 1, maxX - minX - 1, maxY - minY - 1], height_mm: 3 };
-    await open_({ data: { ...data, parts: [...data.parts, lid] }, models: null, state: { dim: '3d' } });
+    await open_({ data: boardview.boardData({ ...data, top: data.faces.top, bottom: data.faces.bottom, parts: [...data.parts, lid] }), models: null, state: { dim: '3d' } });
   });
   const seen = () => page.evaluate(() => { const o = []; view.solid.viewer.content.traverse((n) => { if (n.isMesh && n.userData.ref === 'LID1') o.push(n.visible); }); return o; });
   expect(await page.evaluate(() => view.solid.report().covers)).toEqual(['LID1']);

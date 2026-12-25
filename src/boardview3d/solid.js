@@ -56,15 +56,19 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
   const painted = { top: null, bottom: null };
   let paintedFor = '';
   let painting = Promise.resolve();
-  /** Both faces with the layers that are on; drawn again only when that changes. */
+  const FULL = Math.min(coarse ? 2048 : 3072, Math.round(size * 70)); // pixels along the longer side
+  const QUICK = 900;
+  /** Both faces with the layers that are on, quickly first and then sharp; drawn again only when that changes. */
   function paintFaces(show) {
     const on = FACE_LAYERS.filter((k) => show[k]);
     const key = on.join();
     if (key === paintedFor) return painting;
     paintedFor = key;
     painting = (async () => {
-      for (const side of state?.side === 'bottom' ? ['bottom', 'top'] : ['top', 'bottom']) {
-        const canvas = await facePicture(renderer, data.faces[side], { bounds: b, show: on, palette, clip: false, pxPerMm: 70, maxPx: coarse ? 2048 : 4096 });
+      const order = state?.side === 'bottom' ? ['bottom', 'top'] : ['top', 'bottom'];
+      const work = [...(FULL > QUICK * 1.5 ? order.map((side) => [side, QUICK]) : []), ...order.map((side) => [side, FULL])];
+      for (const [side, maxPx] of work) {
+        const canvas = await facePicture(renderer, data.faces[side], { bounds: b, show: on, palette, clip: false, pxPerMm: 1e3, maxPx });
         if (destroyed || key !== paintedFor) return;
         const texture = canvasTexture(canvas, { anisotropy });
         solid.setFaces({ [side]: texture });
@@ -72,6 +76,7 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
         painted[side] = texture;
         tint();
         viewer.requestRender();
+        await new Promise((resolve) => { setTimeout(resolve); }); // let it be seen, and a press be heard, before the next
       }
     })().catch((error) => { paintedFor = ''; onProblem('The real board can’t be drawn here', error); });
     return painting;
