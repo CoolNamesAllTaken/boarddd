@@ -141,11 +141,14 @@ export async function readBoardZip(bytes) {
     ...SIDES.flatMap((side) => PAINTED.map((key) => read(`${side}/${key}.gbr`))),
   ]);
   if (!board) throw new Error('This is not a board file: there is no board.json in it');
-  const face = (at) => ({ layers: Object.fromEntries(PAINTED.map((key, i) => [key, layers[at + i]])), missing: board.missing?.[SIDES[at / PAINTED.length]] });
-  const { missing: _faces, ...rest } = board;
+  // what is missing is said by the file's name, in the server's words
+  const why = (file) => (typeof board.missing?.[file] === 'string' ? board.missing[file].slice(0, 200) : undefined);
+  const face = (at) => ({ layers: Object.fromEntries(PAINTED.map((key, i) => [key, layers[at + i]])), missing: Object.fromEntries(PAINTED.map((key) => [key, why(`${SIDES[at / PAINTED.length]}/${key}.gbr`)])) });
+  const { missing: _files, ...rest } = board;
+  const missing = why('nets.json') ? { nets: why('nets.json') } : {};
   // the design tool's model, if the server put it in: unpacked when the 3D view asks for it
   const models = tree.resolve('board.glb') ? async () => ({ glb: await tree.readBytes('board.glb') }) : null;
-  return boardData({ ...rest, copper, models, parts: Array.isArray(parts) ? parts : parts?.parts ?? null, top: face(0), bottom: face(PAINTED.length) });
+  return boardData({ ...rest, missing, copper, models, parts: Array.isArray(parts) ? parts : parts?.parts ?? null, top: face(0), bottom: face(PAINTED.length) });
 }
 
 /**

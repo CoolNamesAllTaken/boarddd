@@ -56,6 +56,16 @@ test('a board file opens to the same data', async () => {
   assert.equal(buffer.name, 'RoyalBlue54L Feather');
 });
 
+test('why something is missing is said in the server\'s words', async () => {
+  const d = royalBlue();
+  const board = { outline: d.outline, holes: d.holes, missing: { 'top/silk.gbr': 'The top silkscreen file is empty', 'nets.json': 'No nets could be read from the files', 'bottom/mask.gbr': 7 } };
+  const seen = await readBoardZip(zip({ 'board.json': JSON.stringify(board), 'top/copper.gbr': d.faces.top.layers.copper }));
+  assert.equal(seen.faces.top.missing.silk, 'The top silkscreen file is empty');
+  assert.equal(seen.missing.nets, 'No nets could be read from the files');
+  assert.equal(seen.faces.bottom.missing.mask, 'No soldermask in the files', 'no words: ours');
+  assert.equal(seen.faces.top.missing.copper, undefined);
+});
+
 test('a file that is no board file, or a broken one, says so', async () => {
   await assert.rejects(readBoardZip(zip({ 'a.txt': 'x' })), /no board\.json/);
   await assert.rejects(readBoardZip(boardZip(undefined, { 'parts.json': '{' })), /parts\.json in the board file can't be read/);

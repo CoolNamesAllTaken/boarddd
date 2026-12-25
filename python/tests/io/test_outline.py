@@ -155,7 +155,7 @@ def test_where_no_sheet_is_plain_it_is_the_largest_loop_as_ever():
 
 def test_flashes_are_the_pads_with_modal_coordinates():
     text = _gerber("X1000000Y2000000D03*\nX3000000D03*\nX9000000Y9000000D02*\nX8000000D01*\nY4000000D03*\n")
-    assert outline.flash_points(text) == pytest.approx([(1, 2), (3, 2), (8, 4)])
+    assert [(round(x, 6), round(y, 6)) for x, y in outline.flash_points(text)] == [(1, 2), (3, 2), (8, 4)]
 
 
 def test_a_loop_inside_a_cutout_is_no_second_cutout():
