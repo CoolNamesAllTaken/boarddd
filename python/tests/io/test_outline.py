@@ -113,6 +113,41 @@ def test_the_biggest_shape_is_not_the_board():
     assert outline.pick_board(found, *RB_SIZE) is not found[0]
 
 
+def test_without_a_size_what_lies_on_the_board_tells_it_from_the_sheet():
+    """The same sheet with no job file: the smallest loop that holds every hole is the board."""
+    found = outline.contours(SHEET_EDGE.read_text())
+    holes = [(120.0, -115.0), (176.0, -94.5), (150.0, -100.0)]
+
+    board = outline.pick_board(found, around=holes)
+
+    assert board.width == pytest.approx(58.42, abs=0.01) and board.height == pytest.approx(22.86, abs=0.01)
+    assert outline.pick_board(found, around=[]) is found[0], "nothing known to lie on it: the largest, as before"
+    assert outline.pick_board(found, around=[*holes, (999.0, 0.0)]) is found[0], "a point outside decides nothing"
+
+
+def _loop(points: list[tuple[float, float]]) -> outline.Contour:
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    return outline.Contour(
+        points=tuple(points), area=outline._area(points), min_x=min(xs), min_y=min(ys), max_x=max(xs), max_y=max(ys)
+    )
+
+
+def _box(x0: float, y0: float, x1: float, y1: float) -> outline.Contour:
+    return _loop([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+
+
+def test_a_frames_window_with_loose_boards_in_it_is_not_the_board():
+    found = [_box(0, 0, 100, 60), _box(5, 5, 95, 55), _box(10, 10, 40, 50), _box(50, 10, 80, 50)]
+
+    assert outline.pick_board(found, around=[(12, 12), (30, 40), (52, 12), (70, 40)]) is found[0]
+
+
+def test_a_loop_inside_a_cutout_is_no_second_cutout():
+    found = [_box(0, 0, 30, 30), _box(5, 5, 25, 25), _box(6, 6, 24, 24), _box(7, 7, 23, 23)]
+
+    assert outline.cutouts(found, found[0]) == [found[1]]
+
+
 def test_the_plain_export_is_the_board_alone():
     """Without the sheet, the outline layer is one loop: the board, at the job file's size."""
     found = outline.contours(RB_EDGE.read_text())

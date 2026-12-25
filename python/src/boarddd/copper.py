@@ -428,7 +428,7 @@ def planes(zones: list[Zone], board_area: float | None, layers: list[str] | None
     rank = {lid: i for i, lid in enumerate(layers or [])}
     out = []
     for (layer, net), area in sorted(acc.items(), key=lambda kv: (rank.get(kv[0][0], len(rank)), -kv[1])):
-        cov = round(min(area / board_area, 1.0), 4) if board_area else None
+        cov = round(min(area / board_area, 1.0), 4) if board_area and board_area > 0 else None
         out.append(
             Plane(layer=layer, net=net, area=round(area, 4), coverage=cov, solid=bool(cov and cov >= PLANE_COVERAGE))
         )

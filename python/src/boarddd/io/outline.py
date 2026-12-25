@@ -358,13 +358,62 @@ def contours(text: str) -> list[Contour]:
     return found
 
 
-def pick_board(found: list[Contour], width: float | None = None, height: float | None = None) -> Contour | None:
+#: A pad or hole may sit on the board's edge (castellated holes, edge pads): this far past it, mm.
+_EDGE_SLACK_MM = 0.5
+
+
+def _holds(contour: Contour, point: tuple[float, float], slack: float = 0.0) -> bool:
+    """Whether a point lies in a loop, or outside it by no more than ``slack`` mm (a pad on the edge)."""
+    x, y = point
+    if x < contour.min_x - slack or x > contour.max_x + slack or y < contour.min_y - slack or y > contour.max_y + slack:
+        return False
+    points = contour.points
+    inside = False
+    x2, y2 = points[-1]
+    for x1, y1 in points:
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            inside = not inside
+        x2, y2 = x1, y1
+    if inside or not slack:
+        return inside
+    x2, y2 = points[-1]
+    for x1, y1 in points:
+        dx, dy = x2 - x1, y2 - y1
+        t = max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy))) if dx or dy else 0.0
+        if math.hypot(x - x1 - t * dx, y - y1 - t * dy) <= slack:
+            return True
+        x2, y2 = x1, y1
+    return False
+
+
+def _loop_around(found: list[Contour], points: list[tuple[float, float]]) -> Contour | None:
+    """
+    The smallest loop that holds every point, unless it is only a frame's window: when most of the points lie in
+    smaller loops inside it, those are boards and the loop is what stands around them. None when no loop will do.
+    """
+    for i in range(len(found) - 1, -1, -1):
+        if not all(_holds(found[i], p, _EDGE_SLACK_MM) for p in points):
+            continue
+        inner = [c for c in found[i + 1 :] if found[i].contains(c)]
+        taken = sum(any(_holds(c, p) for c in inner) for p in points)
+        return None if taken * 2 > len(points) else found[i]
+    return None
+
+
+def pick_board(
+    found: list[Contour],
+    width: float | None = None,
+    height: float | None = None,
+    around: list[tuple[float, float]] | None = None,
+) -> Contour | None:
     """
     The loop that is the board, given its size from the job file if we have it.
 
     With a stated size, the loop whose bounding box matches it wins -- that is what makes this
-    reliable on an export that also plotted a sheet border. Without one, the largest loop is
-    the best guess available, and the UI lets somebody say otherwise.
+    reliable on an export that also plotted a sheet border. Without one, ``around`` (points that
+    lie on the board: holes, pads) tells the board from the sheet: the smallest loop that holds
+    them all. Failing that, the largest loop is the best guess available, and the UI lets
+    somebody say otherwise.
     """
     if not found:
         return None
@@ -378,7 +427,8 @@ def pick_board(found: list[Contour], width: float | None = None, height: float |
         # matches the stated size closely or it is not the board.
         if error(best) <= 2.0:
             return best
-    return found[0]
+    board = _loop_around(found, around) if around and len(found) > 1 else None
+    return board or found[0]
 
 
 #: A loop this close in area to the board is the board, drawn again -- not a hole in it.
@@ -406,9 +456,13 @@ def cutouts(found: list[Contour], board: Contour) -> list[Contour]:
     # cancels the pair and the slot disappears from the flat view, and the triangulator lays
     # overlapping faces across them and the 3D board grows a black wedge from the nearest
     # corner. On one real 6-up panel that was forty cutouts for twenty slots.
+    # A loop inside a cutout is left out too: there is no board there to cut, and it would be
+    # taken off the board's area twice.
     kept: list[Contour] = []
     for contour in inside:
         if any(_same_loop(contour, other) for other in kept):
+            continue
+        if any(o.contains(contour) and all(_holds(o, p, TOLERANCE_MM) for p in contour.points) for o in kept):
             continue
         kept.append(contour)
     return kept

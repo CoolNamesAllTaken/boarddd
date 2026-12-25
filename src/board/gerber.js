@@ -63,7 +63,8 @@ export function readFabFiles(gerber, files, board = {}) {
   let outline = null;
   if (edge) {
     const size = board.size_mm;
-    const o = gerber.boardOutline(edge, size ? { width: size[0], height: size[1] } : {});
+    const around = drills.flatMap((d) => d.holes.map((h) => [h.x, h.y])); // without a size: the holes tell the board from a plotted sheet
+    const o = gerber.boardOutline(edge, size ? { width: size[0], height: size[1], around } : { around });
     if (o?.outer?.length >= 3) outline = { board: o.outer, cutouts: o.holes || [], approximate: false };
   }
   if (!outline && board.origin_mm && board.size_mm) outline = rectOutline(board);

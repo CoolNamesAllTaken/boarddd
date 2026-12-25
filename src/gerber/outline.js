@@ -241,12 +241,53 @@ function contains(outer, inner) {
   );
 }
 
+/** Whether a point lies in a loop, or outside it by no more than `slack` mm (a pad on the edge). */
+function holds(contour, [x, y], slack = 0) {
+  const { minX, maxX, minY, maxY } = contour.bounds;
+  if (x < minX - slack || x > maxX + slack || y < minY - slack || y > maxY + slack) return false;
+  const points = contour.points;
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
+    const [x1, y1] = points[i];
+    const [x2, y2] = points[j];
+    if (y1 > y !== y2 > y && x < ((x2 - x1) * (y - y1)) / (y2 - y1) + x1) inside = !inside;
+  }
+  if (inside || !slack) return inside;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
+    const [x1, y1] = points[i];
+    const dx = points[j][0] - x1;
+    const dy = points[j][1] - y1;
+    const t = dx || dy ? Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy))) : 0;
+    if (Math.hypot(x - x1 - t * dx, y - y1 - t * dy) <= slack) return true;
+  }
+  return false;
+}
+
+/**
+ * The smallest loop that holds every point, unless it is only a frame's window: when most of the points lie in
+ * smaller loops inside it, those are boards and the loop is what stands around them. null when no loop will do.
+ */
+function loopAround(contours, points) {
+  for (let i = contours.length - 1; i >= 0; i -= 1) {
+    if (!points.every((point) => holds(contours[i], point, EDGE_SLACK_MM))) continue;
+    const inner = contours.slice(i + 1).filter((other) => contains(contours[i], other));
+    const taken = points.filter((point) => inner.some((other) => holds(other, point))).length;
+    return taken * 2 > points.length ? null : contours[i];
+  }
+  return null;
+}
+
+/** A pad or hole may sit on the board's edge (castellated holes, edge pads): this far past it, mm. */
+const EDGE_SLACK_MM = 0.5;
+
 /**
  * The loop that is the board. With the board's `width`/`height` (e.g. from a
  * .gbrjob) the loop whose box matches within 2 mm in total wins -- reliable
- * even with a plotted sheet border; otherwise the largest loop.
+ * even with a plotted sheet border. Without a size, `around` (points that lie
+ * on the board: holes, pads) tells the board from a drawing sheet: the smallest
+ * loop that holds them all (see `loopAround()`). Otherwise the largest loop.
  */
-export function pickBoard(contours, { width = null, height = null } = {}) {
+export function pickBoard(contours, { width = null, height = null, around = null } = {}) {
   if (!contours.length) return null;
   if (width && height) {
     const error = (contour) =>
@@ -256,7 +297,8 @@ export function pickBoard(contours, { width = null, height = null } = {}) {
     for (const contour of contours) if (error(contour) < error(best)) best = contour;
     if (error(best) <= 2) return best;
   }
-  return contours[0];
+  const found = around && around.length && contours.length > 1 ? loopAround(contours, around) : null;
+  return found ?? contours[0];
 }
 
 function sameLoop(a, b, tolerance) {
@@ -273,7 +315,8 @@ function sameLoop(a, b, tolerance) {
  * The loops inside the board (slots, windows), each once. A loop the board's
  * own size is the outline drawn twice and is excluded; duplicates (a KiKit
  * panel stamps every slot twice) are dropped, because two coincident holes
- * cancel under an even-odd fill.
+ * cancel under an even-odd fill. So is a loop inside a cutout: there is no
+ * board there to cut (and it would be taken off the board's area twice).
  */
 export function boardCutouts(contours, board, { tolerance = OUTLINE_TOLERANCE_MM } = {}) {
   const kept = [];
@@ -281,6 +324,7 @@ export function boardCutouts(contours, board, { tolerance = OUTLINE_TOLERANCE_MM
     if (contour === board || !contains(board, contour)) continue;
     if (board.area > 0 && contour.area / board.area >= SAME_SHAPE) continue;
     if (kept.some((other) => sameLoop(contour, other, tolerance))) continue;
+    if (kept.some((other) => contains(other, contour) && contour.points.every((point) => holds(other, point, tolerance)))) continue;
     kept.push(contour);
   }
   return kept;
@@ -290,7 +334,8 @@ export function boardCutouts(contours, board, { tolerance = OUTLINE_TOLERANCE_MM
  * The board outline as polygons: `{ outer, holes, bounds }` with `outer`
  * wound counter-clockwise and `holes` clockwise (y up), the convention
  * extruders and triangulators expect; or `null` when nothing closes.
- * `options.width`/`height` help pick the board over a plotted sheet border.
+ * `options.width`/`height`, or `options.around` (points on the board), pick the
+ * board over a plotted sheet border.
  */
 export function boardOutline(text, options = {}) {
   const contours = outlineContours(text, options);
