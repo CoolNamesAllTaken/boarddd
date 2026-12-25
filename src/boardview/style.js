@@ -48,8 +48,8 @@ export const BOARD_VIEW_CSS = `
 .bdv-mini .bdv-i { width: 17px; height: 17px; }
 .bdv-card p { margin: 3px 0; color: var(--bdv-muted); overflow-wrap: anywhere; }
 .bdv-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; margin: 6px 0; }
-.bdv-facts dt { color: var(--bdv-muted); }
-.bdv-facts dd { margin: 0; overflow-wrap: anywhere; }
+.bdv .bdv-facts dt { color: var(--bdv-muted); font-weight: 400; }
+.bdv .bdv-facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .bdv-card h3 { margin: 10px 0 4px; font-size: 12px; font-weight: 600; color: var(--bdv-muted); }
 .bdv-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .bdv-chip { min-height: 28px; padding: 2px 9px; border: 1px solid var(--bdv-line); border-radius: 14px; background: none; text-decoration: none; color: inherit; display: inline-flex; align-items: center; gap: 5px; }
@@ -65,7 +65,7 @@ export const BOARD_VIEW_CSS = `
 .bdv-pads span, .bdv-row span { overflow-wrap: anywhere; }
 .bdv-over { text-decoration: overline; }
 .bdv-find { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 10px; border: 1px solid var(--bdv-line); border-radius: 10px; background: var(--bdv-card); color: var(--bdv-muted); flex: none; }
-.bdv-find input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--bdv-fg); font: inherit; font-size: 16px; outline: none; }
+.bdv .bdv-find input[type] { flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: none; color: var(--bdv-fg); font: inherit; font-size: 16px; outline: none; }
 .bdv-find:focus-within { outline: 2px solid var(--bdv-accent); }
 .bdv-tabs { display: flex; flex: none; gap: 6px; }
 .bdv-tabs button { flex: 1; height: 34px; border: 1px solid var(--bdv-line); border-radius: 8px; background: var(--bdv-card); font-weight: 600; }

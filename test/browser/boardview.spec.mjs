@@ -234,6 +234,16 @@ test('names from a file are text, never markup; a card may carry links', async (
   await expect(page.getByRole('link', { name: 'Sheet' })).toHaveAttribute('rel', 'noopener');
 });
 
+test('a page with styles of its own (Bootstrap and the like) does not reach into the viewer', async ({ page }) => {
+  await open(page);
+  const look = () => page.evaluate(() => { const of = (q, ...keys) => { const c = getComputedStyle(document.querySelector(q)); return keys.map((k) => c[k]); };
+    return [of('.bdv-find input', 'borderTopWidth', 'paddingLeft', 'backgroundColor', 'boxShadow'), of('.bdv-facts dt', 'fontWeight'), of('.bdv-facts dd', 'marginBottom', 'whiteSpace'), of('.bdv-card h2', 'marginBottom', 'fontSize')]; });
+  await page.evaluate(() => view.select({ part: 'U2' }));
+  const before = await look();
+  await page.addStyleTag({ content: 'dt { font-weight: 700; } dd { margin-bottom: .5rem; margin-left: 0; } h2 { margin-bottom: .5rem; font-size: 2rem; } input[type=search], input:not([type=checkbox]) { border: 1px solid red; padding: 6px 12px; background: pink; box-shadow: 0 0 3px red; border-radius: 6px; }' });
+  expect(await look()).toEqual(before);
+});
+
 test('a destroyed viewer leaves nothing behind', async ({ page }) => {
   await open(page);
   await page.evaluate(() => { view.destroy(); });
