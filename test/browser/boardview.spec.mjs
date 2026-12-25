@@ -416,9 +416,13 @@ test('in a closed frame: no network, no origin, the board handed in as bytes', a
   await page.waitForTimeout(1100);
   await forget();
   const hands = await count('hand');
-  await frame.locator('.bdv-find input').click();
-  await page.keyboard.type('u2');
+  await frame.locator('.bdv-find svg').click(); // the magnifier: its label hands the focus to the field, after the click
+  await page.keyboard.type('u');
   expect(await count('hand')).toBe(hands + 1);
+  expect(await count('free')).toBe(0);
+  await frame.locator('.bdv-find input').click();
+  await page.keyboard.type('2');
+  await expect(frame.locator('.bdv-find input')).toHaveValue('u2');
   expect(await count('free')).toBe(0);
   await expect.poll(() => last('follow')).toMatchObject({ id: 'record', part: 'U2' });
   await page.evaluate(() => window.tell({ type: 'show', link: { net: 'GND', side: 'bottom' } }));
