@@ -150,6 +150,27 @@ export function createCopperPainter(model) {
         }
       }, rect);
     },
+    /** One layer alone on nothing (a sheet in 3D): its areas thin, its tracks and pads solid. */
+    layer(layer, { color = xrayColor(model.layers, layer), alpha = 0.95, areaAlpha = 0.3, rect }) {
+      return draw((g, job) => {
+        cut(g, model.data.outline);
+        const { areas, lines } = layerPaths(layer);
+        g.globalAlpha = areaAlpha;
+        paintCopper(g, areas, color);
+        g.globalAlpha = 1;
+        atOnce(g, job, alpha, (s) => { paintCopper(s, lines, color); rings(s, copper.vias ?? [], color, (v) => spans(v, layer)); });
+      }, rect);
+    },
+    /** One net's copper on one layer, on nothing. */
+    net(name, layer, { color = '#ffd23f', rect }) {
+      const n = model.net(name);
+      return draw((g) => {
+        if (!n) return;
+        cut(g, model.data.outline);
+        paintCopper(g, copperPaths({ zones: n.zones.filter((z) => z.layer === layer), pads: n.pads.filter((p) => p.layers.includes(layer)), tracks: n.tracks.filter((t) => t.layer === layer) }), color);
+        rings(g, n.vias, color, (v) => spans(v, layer));
+      }, rect);
+    },
     /** `nets` lit up over the dimmed board: the copper of `near` (layers in view) bright, the rest of the net fainter. */
     lit(nets, { near = null, color = '#ffd23f', dim = 0.62, rect }) {
       const list = nets.map((n) => model.net(n)).filter(Boolean);

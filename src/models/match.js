@@ -254,15 +254,24 @@ export function mapNodesToRefs(nodes, components, {
   // 2. The translation between the frames: from the named nodes, else a Hough vote.
   let offset = given ? { x: given.x, y: given.y } : null;
   if (!offset && byName) {
-    const dx = [], dy = [];
-    for (const c of components) {
-      const idx = byRef.get(c.ref);
-      if (!idx) continue;
-      const a = toFrame(c);
-      const n = idx.map((i) => nodes[i]).reduce((p, q) => (Math.hypot(q.x - a.x, q.y - a.y) < Math.hypot(p.x - a.x, p.y - a.y) ? q : p));
-      dx.push(n.x - a.x); dy.push(n.y - a.y);
-    }
-    offset = { x: median(dx), y: median(dy) };
+    // By the nodes' origins, which sit on the placements; where an exporter wrote every vertex in the board's
+    // frame the origins are all in one spot and say nothing: then by the middles of the bodies.
+    const shift = (at) => {
+      const dx = [], dy = [];
+      for (const c of components) {
+        const idx = byRef.get(c.ref);
+        if (!idx) continue;
+        const a = toFrame(c);
+        const [x, y] = idx.map((i) => at(nodes[i])).reduce((p, q) => (Math.hypot(q[0] - a.x, q[1] - a.y) < Math.hypot(p[0] - a.x, p[1] - a.y) ? q : p));
+        dx.push(x - a.x); dy.push(y - a.y);
+      }
+      const x = median(dx), y = median(dy);
+      return { x, y, spread: median(dx.map((d) => Math.abs(d - x))) + median(dy.map((d) => Math.abs(d - y))) };
+    };
+    const origins = shift((n) => [n.x, n.y]);
+    const middles = nodes.every((n) => Number.isFinite(n.cx) && Number.isFinite(n.cy)) ? shift((n) => [n.cx, n.cy]) : null;
+    const best = middles && middles.spread + 0.5 < origins.spread ? middles : origins;
+    offset = { x: best.x, y: best.y };
   }
   let loose = components.filter((c) => !byRef.has(c.ref) && !(c.assembly && c.box));
   const modules = components.filter((c) => !byRef.has(c.ref) && c.assembly && c.box);

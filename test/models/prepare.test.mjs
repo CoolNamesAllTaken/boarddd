@@ -80,3 +80,25 @@ test('loadSTEP (occt on the main thread): KiCad colour handling, z-up mm', async
   const mid = box.getCenter(new THREE.Vector3());
   assert.ok(group.children[0].position.distanceTo(mid) < 1e-3);
 });
+
+test('a flat model: the parts beside the board in one group, every vertex in the board frame', () => {
+  // no placement on the nodes (their origins are all 0, 0) and one parent whose name says "board"
+  const root = new THREE.Group();
+  const all = new THREE.Group();
+  all.name = 'board-model';
+  root.add(all);
+  const box = (name, x, y, z, w, h, d) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d).translate(x, y, z + d / 2), new THREE.MeshStandardMaterial());
+    mesh.name = name;
+    all.add(mesh);
+  };
+  box('board', 20, 15, -1.6, 40, 30, 1.6);
+  const parts = [['C1', 5, 5], ['C2', 30, 8], ['R1', 12, 22], ['U1', 25, 20], ['U2', 33, 25]];
+  for (const [ref, x, y] of parts) box(ref, x, y, 0, 3, 2, 1);
+  const s = prepareModel(root, parts.map(([ref, x, y]) => ({ ref, x: x + 100, y: -(y + 50), side: 'top' })), { boardSize: [40, 30], up: 'z', units: 'mm' });
+  assert.equal(s.report.byName, 5);
+  assert.deepEqual(s.report.boardParts, { substrate: 1, mask: 0, copper: 0, silk: 0 });
+  const c = s.comps.get('U1').box.getCenter(new THREE.Vector3());
+  assert.ok(Math.hypot(c.x - 125, c.y - 70) < 1e-6, `U1 at ${c.x}, ${c.y}`);
+  assert.ok(Math.abs(s.comps.get('U1').box.min.z - 1.6) < 1e-6, 'on the board');
+});

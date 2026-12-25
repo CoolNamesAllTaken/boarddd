@@ -6,13 +6,14 @@
 //   side=bottom       absent: the top
 //   look=xray         absent: the real board
 //   on=F.Cu,B.Cu      X-ray: the copper layers on show; absent: every one; -: none
-//   off=mask,silk     what is switched off (FACE_LAYERS, pin1); paste, names: `with=paste,names`
+//   off=mask,silk     what is switched off (FACE_LAYERS, pin1, parts in 3D); paste, names: `with=paste,names`
 //   z=cx,cy,w         the area on show (view2d formatRegion); absent: the whole board
-import { formatRegion, parseRegion } from '../view2d/viewstate.js';
+//   dim=3d            in 3D; apart=0.5: its layers taken apart (0..1), in the X-ray
+import { formatRegion, formatSlider, parseRegion, parseSlider } from '../view2d/viewstate.js';
 
-export const LINK_KEYS = Object.freeze(['part', 'pad', 'net', 'side', 'look', 'on', 'off', 'with', 'z']);
+export const LINK_KEYS = Object.freeze(['part', 'pad', 'net', 'side', 'look', 'on', 'off', 'with', 'z', 'dim', 'apart']);
 /** What can be switched, and whether it is on at first. */
-export const SWITCHES = Object.freeze({ copper: true, holes: true, mask: true, silk: true, paste: false, pin1: true, names: false });
+export const SWITCHES = Object.freeze({ copper: true, holes: true, mask: true, silk: true, paste: false, pin1: true, names: false, parts: true });
 
 const text = (v) => (typeof v === 'string' && v && v.length <= 300 ? v : null);
 const words = (v) => (text(v) ? v.split(',').map((w) => w.trim()).filter(Boolean) : null);
@@ -30,6 +31,9 @@ export function formatBoardState(s = {}) {
   if (extra.length) out.with = extra.join(',');
   const z = formatRegion(s.region);
   if (z) out.z = z;
+  if (s.dim === '3d') out.dim = '3d';
+  const apart = formatSlider(s.apart, s.apart > 0);
+  if (apart) out.apart = apart;
   return out;
 }
 
@@ -47,5 +51,7 @@ export function parseBoardState(params) {
     layers: get('on') === '-' ? [] : words(get('on')),
     show,
     region: parseRegion(get('z')),
+    dim: get('dim') === '3d' ? '3d' : '2d',
+    apart: parseSlider(get('apart')) ?? 0,
   };
 }

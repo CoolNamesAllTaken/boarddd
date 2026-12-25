@@ -109,6 +109,10 @@ export const BOARD_VIEW_CSS = `
   .bdv-bar { gap: 5px; padding: 5px; }
   .bdv-set button { padding: 0 7px; min-width: 36px; }
 }
+.bdv-solid { position: absolute; inset: 0; touch-action: none; }
+.bdv-solid canvas { display: block; }
+.bdv-apart { display: flex; align-items: center; gap: 9px; min-height: 38px; padding: 0 8px; }
+.bdv-apart input { flex: 1; min-width: 90px; accent-color: var(--bdv-on); }
 .bdv-busy { position: absolute; left: 0; top: 0; width: 100%; height: 3px; overflow: hidden; background: var(--bdv-line); }
 .bdv-busy::after { content: ''; position: absolute; inset: 0; width: 35%; background: var(--bdv-accent); }
 @keyframes bdv-busy { from { transform: translateX(-100%); } to { transform: translateX(290%); } }

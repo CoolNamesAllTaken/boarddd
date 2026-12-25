@@ -72,22 +72,25 @@ export type BoardPart = {
   x: number | null; y: number | null; rotation: number | null; fitted: boolean; pin1: Point | null | undefined; polar: boolean | null;
   height_mm: number | null; box: [number, number, number, number] | null; pads: Record<string, string> | null;
 };
+/** The design tool's 3D model: GLB bytes or address, or a three.js object. `dracoLoader`: three's DRACOLoader for a compressed one. */
+export type BoardModels = { glb?: ArrayBuffer | Uint8Array | string | URL | null; object?: unknown; dracoLoader?: unknown };
+export type BoardModelsSource = BoardModels | null | (() => BoardModels | null | Promise<BoardModels | null>);
 export type BoardColors = { mask?: string | null; silkscreen?: string | null; finish?: string | null };
 export type BoardInput = {
   name?: string; revision?: string; thickness_mm?: number | null; colors?: BoardColors;
   outline?: FaceOutline | null; holes?: FaceHole[] | null;
   top?: Partial<BoardFace> | null; bottom?: Partial<BoardFace> | null;
-  copper?: Copper | null; parts?: PartInput[] | null; missing?: Record<string, unknown>;
+  copper?: Copper | null; parts?: PartInput[] | null; models?: BoardModelsSource; missing?: Record<string, unknown>;
 };
 export type BoardData = {
   name: string; revision: string; thickness_mm: number | null; colors: BoardColors;
   outline: { board: Point[]; cutouts: Point[][] } | null; holes: FaceHole[]; bounds: Bounds;
-  faces: Record<BoardSide, BoardFace>; copper: Copper | null; parts: BoardPart[];
+  faces: Record<BoardSide, BoardFace>; copper: Copper | null; parts: BoardPart[]; models: BoardModelsSource;
   /** What the files don't have, in words: { nets?, parts?, outline?, ... }. */
   missing: Record<string, string>;
 };
 export declare function boardData(input?: BoardInput): BoardData;
-/** From the zip a server writes: board.json, top|bottom/{copper,mask,silk,paste}.gbr, nets.json, parts.json. */
+/** From the zip a server writes: board.json, top|bottom/{copper,mask,silk,paste}.gbr, nets.json, parts.json, board.glb. */
 export declare function readBoardZip(bytes: ArrayBuffer | Uint8Array): Promise<BoardData>;
 /** From fab files; `size` ([width, height] mm) helps tell the board from a drawing sheet. */
 export declare function boardFromGerbers(
@@ -136,20 +139,26 @@ export declare function copperPaths(copper: { zones?: Zone[]; pads?: CopperPad[]
 export declare function paintCopper(context: CanvasRenderingContext2D, paths: CopperPaths, color: string): void;
 export type CopperPainter = {
   xray(layers: string[], options: { side?: BoardSide; colors?: Record<string, string>; alpha?: number; areaAlpha?: number; rect: Bounds }): DrawContent;
+  /** One layer, or one net's copper on one layer, on nothing (a sheet in 3D). */
+  layer(layer: string, options: { color?: string; alpha?: number; areaAlpha?: number; rect: Bounds }): DrawContent;
+  net(name: string, layer: string, options: { color?: string; rect: Bounds }): DrawContent;
   lit(nets: string[], options: { near?: string[] | null; color?: string; dim?: number; rect: Bounds }): DrawContent;
 };
 export declare function createCopperPainter(model: BoardModel): CopperPainter;
 
 // --- state.js: a link
-export type SwitchName = FaceLayer | 'pin1' | 'names';
+export type SwitchName = FaceLayer | 'pin1' | 'names' | 'parts';
 export type BoardViewState = {
   part?: string | null; pad?: string | null; net?: string | null; side?: BoardSide; look?: 'real' | 'xray';
   /** X-ray: the copper layers on show; null: every one. */
   layers?: string[] | null;
   show?: Partial<Record<SwitchName, boolean>>;
   region?: Region | null;
+  dim?: '2d' | '3d';
+  /** 3D X-ray: how far the layers are taken apart, 0..1. */
+  apart?: number;
 };
-export type LinkKey = 'part' | 'pad' | 'net' | 'side' | 'look' | 'on' | 'off' | 'with' | 'z';
+export type LinkKey = 'part' | 'pad' | 'net' | 'side' | 'look' | 'on' | 'off' | 'with' | 'z' | 'dim' | 'apart';
 export type BoardLink = Partial<Record<LinkKey, string>>;
 export declare const LINK_KEYS: readonly LinkKey[];
 export declare const SWITCHES: Readonly<Record<SwitchName, boolean>>;
@@ -168,9 +177,41 @@ export type BoardViewOptions = {
   palette?: BoardPaletteOptions;
   theme?: 'light' | 'dark' | null;
   list?: boolean;
+  /** The 3D half: boardview3d's createSolidView, or a function that loads it first. Without it there is no 3D. */
+  solid?: SolidViewFactory | null;
+  /** The 3D model (default data.models); a function is called when the 3D is first opened. */
+  models?: BoardModelsSource;
   links?: ((item: CardItem) => CardLink[] | null | undefined) | null;
   injectCss?: boolean;
 };
+/** What boardview3d's createSolidView is handed, and what it gives back. */
+export type SolidState = {
+  side: BoardSide; look: 'real' | 'xray'; layers: string[]; show: Record<SwitchName, boolean>;
+  part: ModelPart | null; pad: CopperPad | null; net: string | null; same: ModelPart[]; apart: number;
+};
+export type SolidPick = { part: string } | { x: number; y: number; side: BoardSide } | { x: number; y: number; layer: string } | null;
+export type SolidViewOptions = {
+  data: BoardData; model: BoardModel; painter: CopperPainter; renderer: () => GerberRenderer | Promise<GerberRenderer>;
+  palette?: BoardPaletteOptions; models?: BoardModelsSource; theme?: 'light' | 'dark'; coarse?: boolean;
+  onPick?: (what: SolidPick) => void; onProblem?: (words: string, error: unknown) => void;
+};
+export type SolidView = {
+  /** boarddd/scene's Viewer. */
+  readonly viewer: unknown;
+  /** Resolves once the parts are in. */
+  readonly ready: Promise<void>;
+  show(state: SolidState): Promise<void>;
+  view(side: BoardSide): void;
+  /** Turned over when it is looked at from the other side. */
+  face(side: BoardSide): void;
+  fit(): void;
+  turn(right: number, up: number, closer?: number): void;
+  zoomTo(what: { ref?: string | null; bounds?: Bounds | null }): void;
+  setTheme(theme: 'light' | 'dark'): void;
+  report(): { bodies: number; blocks: number; method: string; unmatched: string[] };
+  destroy(): void;
+};
+export type SolidViewFactory = (host: HTMLElement, options: SolidViewOptions) => SolidView | Promise<SolidView>;
 export type BoardChoice = { part?: string | null; pad?: string | number | null; net?: string | null };
 export type BoardViewEvents = {
   change: { state: BoardViewState; link: BoardLink };
@@ -182,6 +223,8 @@ export type BoardView = {
   readonly root: HTMLDivElement;
   readonly stage: Stage;
   readonly model: BoardModel;
+  /** The 3D half, or null while it wasn't opened. */
+  readonly solid: SolidView | null;
   /** Chooses a part, one of its pads or a net and brings it into view; false when the board doesn't have it. null: nothing chosen. */
   select(item: BoardChoice | null): boolean;
   getState(): BoardViewState;

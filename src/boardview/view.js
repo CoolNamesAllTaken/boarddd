@@ -13,7 +13,7 @@ import { createPanel, layerName } from './panel.js';
 import { formatBoardState, SWITCHES } from './state.js';
 import { BOARD_VIEW_CSS } from './style.js';
 
-const SWITCH_NAMES = { copper: 'Copper', holes: 'Holes', mask: 'Soldermask', silk: 'Silkscreen', paste: 'Solder paste', pin1: 'Pin 1', names: 'Names' };
+const SWITCH_NAMES = { copper: 'Copper', holes: 'Holes', mask: 'Soldermask', silk: 'Silkscreen', paste: 'Solder paste', pin1: 'Pin 1', names: 'Names', parts: 'Parts' };
 const nothing = () => draw(() => {});
 
 /**
@@ -27,12 +27,16 @@ const nothing = () => draw(() => {});
  *   list       false: without the lists at first
  *   links      (item) => [{ label, title?, href? }] on a part's ({ part, mpn, value }) or a net's ({ net }) card; one without
  *              href raises 'follow'
+ *   solid      the 3D half: boardview3d's createSolidView, or a function that loads it first:
+ *              async (...a) => (await import('boarddd/boardview3d')).createSolidView(...a). Without it there is no 3D
+ *   models     for the 3D: { glb, dracoLoader? } or a function that returns it (called when the 3D is first opened)
  *   injectCss  false under a policy without inline styles: ship BOARD_VIEW_CSS and STAGE_CSS yourself
  * Events (`on(name, fn)` returns the way to stop): 'change' { state, link }, 'select' { part, pad, net }, 'follow' { item, ... },
  * 'error' { error }.
  */
 export function createBoardView(host, options = {}) {
-  const { data, palette = {}, rendererOptions = {}, links = null, injectCss = true, theme = null } = options;
+  const { data, palette = {}, rendererOptions = {}, links = null, injectCss = true, theme = null, solid: makeSolid = null } = options;
+  const models = options.models ?? data.models ?? null;
   if (!data?.bounds) throw new TypeError('createBoardView needs data: boardData() or readBoardZip()');
   const model = boardModel(data);
   const listeners = new Map();
@@ -49,7 +53,7 @@ export function createBoardView(host, options = {}) {
   const painted = Object.values(data.faces).some((f) => Object.values(f.layers).some(Boolean));
   const colors = { ...(data.colors.mask ? { mask: data.colors.mask } : {}), ...(data.colors.silkscreen ? { silk: data.colors.silkscreen } : {}), ...(data.colors.finish ? { finish: data.colors.finish } : {}), ...palette };
 
-  const S = { side: 'top', look: painted ? 'real' : 'xray', layers: null, show: { ...SWITCHES }, part: null, pad: null, net: null, hot: null };
+  const S = { side: 'top', look: painted ? 'real' : 'xray', layers: null, show: { ...SWITCHES }, part: null, pad: null, net: null, hot: null, dim: '2d', apart: 0 };
   let noFace = painted ? '' : 'No copper, soldermask or silkscreen in the files'; // why there is no real board to see
   let problem = ''; // about what was asked for
   let broken = ''; // about the drawing
@@ -69,6 +73,8 @@ export function createBoardView(host, options = {}) {
   const coarse = globalThis.matchMedia?.('(pointer: coarse)').matches;
   const stage = createStage(board, { bounds: area, padding: 0.02, paddingPx: 14, maxPixels: coarse ? 6e6 : 9e6, maxScale: 1500, injectCss: false, dblclickFit: false });
   const painter = createCopperPainter(model);
+  const solidHost = h('div', { class: 'bdv-solid', hidden: true });
+  board.append(solidHost);
 
   // --- what is drawn: the board, the marks printed on it in the X-ray, the net lit up
   const kept = new Map();
@@ -101,6 +107,9 @@ export function createBoardView(host, options = {}) {
   }
   stage.setScene([{ layers: [{ content: nothing() }, { content: nothing() }, { content: nothing() }] }]);
   function paint() {
+    solidHost.hidden = S.dim !== '3d';
+    stage.root.style.visibility = S.dim === '3d' ? 'hidden' : '';
+    if (S.dim === '3d') { paintSolid(); return; } // the 2D is drawn when it is seen again
     if (kept.size > 40) kept.clear();
     stage.setFlip(S.side === 'bottom');
     board.classList.toggle('is-xray', S.look === 'xray');
@@ -110,27 +119,75 @@ export function createBoardView(host, options = {}) {
     marks.redraw();
   }
 
+  // --- the 3D half, made when it is first asked for
+  let solid = null; // the promise of it
+  let solidNow = null;
+  let drawing = Promise.resolve();
+  const same = () => (S.part ? model.same(S.part.ref) : []);
+  function openSolid() {
+    solid ??= Promise.resolve(makeSolid(solidHost, {
+      data, model, painter, renderer, palette: colors, models, coarse, theme: dark() ? 'dark' : 'light',
+      onPick: (hit) => { if (hit?.part) select({ part: hit.part }); else select(hit && what(hit.x, hit.y, 0.12, hit)); },
+      onProblem: (words, error) => { note(words); emit('error', { error }); },
+    })).then((made) => {
+      if (destroyed) { made.destroy(); return null; }
+      solidNow = made;
+      return made;
+    });
+    solid.catch((error) => {
+      // no WebGL, or the 3D code didn't come: the 2D is still there, and 3D can be asked for again
+      solid = null;
+      solidHost.replaceChildren();
+      S.dim = '2d';
+      refresh();
+      note('3D can’t be shown here');
+      emit('error', { error });
+    });
+    return solid;
+  }
+  function paintSolid() {
+    working(1);
+    drawing = openSolid().then((made) => made?.show({ side: S.side, look: S.look, layers: shownLayers(), show: { ...S.show }, part: S.part, pad: S.pad, net: S.net, same: same(), apart: S.apart }))
+      .catch(() => {}).finally(() => working(-1));
+  }
+  // drawing that takes a moment is shown to be going on
+  let slow = null;
+  let going = 0;
+  function working(by) {
+    const was = going;
+    going = Math.max(0, going + by);
+    if (Boolean(was) === Boolean(going)) return;
+    clearTimeout(slow);
+    if (going) slow = setTimeout(() => { busy.hidden = false; }, 250); else busy.hidden = true;
+  }
+  const dark = () => (root.dataset.theme ? root.dataset.theme === 'dark' : root.closest('[data-theme]') ? root.closest('[data-theme]').dataset.theme === 'dark' : Boolean(globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches));
+
   const marks = createMarks(stage, model, () => ({
-    side: S.side, part: S.part, pad: S.pad, same: S.part ? model.same(S.part.ref) : [], hot: S.hot, pin1: S.show.pin1, names: S.show.names,
+    side: S.side, part: S.part, pad: S.pad, same: same(), hot: S.hot, pin1: S.show.pin1, names: S.show.names,
   }));
 
   // --- the bar
   const pressed = (node, on) => node.setAttribute('aria-pressed', String(Boolean(on)));
+  /** A side; in 3D straight from above or below, also when it was that side already. */
+  const look = (to) => { set({ side: to }); if (S.dim === '3d') solidNow?.view(to); };
+  const fit = () => (S.dim === '3d' ? solidNow?.fit() : stage.fit());
   const bar = {
-    top: button({ title: 'Top side ( T )', 'aria-label': 'Top side', on: { click: () => set({ side: 'top' }) } }, 'Top'),
-    bottom: button({ title: 'Bottom side, turned over ( B )', 'aria-label': 'Bottom side', on: { click: () => set({ side: 'bottom' }) } }, 'Bottom'),
+    flat: button({ title: 'Flat ( 2 )', 'aria-label': 'Flat', on: { click: () => set({ dim: '2d' }) } }, '2D'),
+    solid: button({ title: 'In space ( 3 )', 'aria-label': 'In space', on: { click: () => set({ dim: '3d' }) } }, '3D'),
+    top: button({ title: 'Top side ( T )', 'aria-label': 'Top side', on: { click: () => look('top') } }, 'Top'),
+    bottom: button({ title: 'Bottom side, turned over ( B )', 'aria-label': 'Bottom side', on: { click: () => look('bottom') } }, 'Bottom'),
     real: button({ title: 'As the board comes back', 'aria-label': 'The real board', on: { click: () => set({ look: 'real' }) } }, 'Real'),
     xray: button({ title: 'Through all copper layers ( X )', 'aria-label': 'X-ray', on: { click: () => set({ look: 'xray' }) } }, 'X-ray'),
     layers: button({ title: 'What is shown ( L )', 'aria-label': 'What is shown', 'aria-expanded': 'false', on: { click: () => popup(pop.hidden) } }, icon('layers')),
     measure: button({ title: 'Measure: two points ( M )', 'aria-label': 'Measure', on: { click: () => measuring(stage.tool !== 'measure') } }, icon('measure')),
-    fit: button({ title: 'The whole board ( 0 )', 'aria-label': 'The whole board', on: { click: () => stage.fit() } }, icon('fit')),
+    fit: button({ title: 'The whole board ( 0 )', 'aria-label': 'The whole board', on: { click: fit } }, icon('fit')),
     list: button({ title: 'Parts and nets', on: { click: () => listed(body.classList.contains('is-wide')) } }, icon('list')),
   };
   const set3 = (label, ...nodes) => h('span', { class: 'bdv-set', role: 'group', 'aria-label': label }, nodes);
   const pop = h('div', { class: 'bdv-pop', role: 'group', 'aria-label': 'Layers and marks', hidden: true });
   const busy = h('div', { class: 'bdv-busy', hidden: true });
   board.append(busy, tag, pop);
-  main.append(h('div', { class: 'bdv-bar' }, set3('Side', bar.top, bar.bottom), set3('Look', bar.real, bar.xray), set3('Tools', bar.layers, bar.measure, bar.fit, bar.list)));
+  main.append(h('div', { class: 'bdv-bar' }, makeSolid ? set3('View', bar.flat, bar.solid) : null, set3('Side', bar.top, bar.bottom), set3('Look', bar.real, bar.xray), set3('Tools', bar.layers, bar.measure, bar.fit, bar.list)));
 
   function popup(open) {
     pop.hidden = !open;
@@ -152,7 +209,7 @@ export function createBoardView(host, options = {}) {
       pressed(node, on);
       return node;
     };
-    const faceColors = { copper: '#d9a93e', holes: '#6b747d', mask: '#3d8b5a', silk: '#ffffff', paste: '#aab4bd', pin1: '#ff3ea5', names: '#ffffff' };
+    const faceColors = { copper: '#d9a93e', holes: '#6b747d', mask: '#3d8b5a', silk: '#ffffff', paste: '#aab4bd', pin1: '#ff3ea5', names: '#ffffff', parts: '#8d96a0' };
     const plain = (key) => one(key, SWITCH_NAMES[key], S.show[key], faceColors[key], () => set({ show: { [key]: !S.show[key] } }), FACE_LAYERS.includes(key) && key !== 'holes' ? data.faces[S.side].missing[key] ?? '' : '');
     const focus = pop.contains(document.activeElement) ? document.activeElement.dataset.switch : null;
     const drawn = S.look === 'xray'
@@ -160,19 +217,31 @@ export function createBoardView(host, options = {}) {
         const now = new Set(shownLayers());
         if (!now.delete(l)) now.add(l);
         set({ layers: now.size === model.layers.length ? null : model.layers.filter((x) => now.has(x)) });
-      })), ...['silk', 'paste'].map(plain)]
+      })), ...(S.dim === '3d' ? [] : ['silk', 'paste'].map(plain))]
       : FACE_LAYERS.map(plain);
-    pop.replaceChildren(...drawn, h('hr'), ...['pin1', 'names'].map(plain));
+    const slider = S.dim === '3d' && S.look === 'xray' ? h('label', { class: 'bdv-apart', title: 'Take the layers apart' }, 'Apart',
+      h('input', { type: 'range', min: 0, max: 1, step: 0.02, 'aria-label': 'Layers apart', data: { switch: 'apart' }, on: { input: (e) => { S.apart = Number(e.target.value); paint(); changed(); } } })) : null;
+    if (slider) slider.lastChild.value = String(S.apart);
+    pop.replaceChildren(...drawn, ...(slider ? [h('hr'), slider] : []), h('hr'), ...(S.dim === '3d' ? ['parts', 'pin1'] : ['pin1', 'names']).map(plain));
     if (focus) [...pop.children].find((n) => n.dataset?.switch === focus)?.focus();
   }
   function listed(on) { body.classList.toggle('is-wide', !on); pressed(bar.list, on); }
-  function measuring(on) {
+  function measuring(asked) {
+    const on = asked && S.dim === '2d';
     stage.setTool(on ? 'measure' : 'pan');
     pressed(bar.measure, on);
     say();
   }
 
   // --- what is said over the board
+  let noted = null;
+  /** Something about the drawing that passes. */
+  function note(words) {
+    broken = words;
+    say();
+    clearTimeout(noted);
+    noted = setTimeout(() => { broken = ''; if (!destroyed) say(); }, 4000);
+  }
   function say(words = null) {
     let text = words;
     const m = stage.getMeasure();
@@ -201,7 +270,7 @@ export function createBoardView(host, options = {}) {
     const net = part ? (pad?.net || null) : what?.net && model.net(what.net) ? what.net : null;
     problem = '';
     Object.assign(S, { part, pad, net, hot: null });
-    if (part && !pad && part.side !== S.side) S.side = part.side;
+    if (part && !pad && S.dim === '2d') S.side = part.side; // in 3D one looks at it from where one is
     if (pad && !pad.layers.includes(model.outer[S.side]) && S.look !== 'xray') S.side = pad.layers.includes(model.outer.top) ? 'top' : 'bottom';
     panel.set({ part, pad, net }, { fromList });
     refresh();
@@ -215,6 +284,7 @@ export function createBoardView(host, options = {}) {
   function zoomTo() {
     const b = chosenBounds();
     if (!b) return;
+    if (S.dim === '3d') { solidNow?.zoomTo({ ref: S.part?.ref, bounds: b }); return; }
     const size = Math.max(b.maxX - b.minX, b.maxY - b.minY);
     stage.zoomTo(b, { minMm: Math.max(size * (S.part ? 2.2 : 1), 2.5), pad: 0.1 });
   }
@@ -222,6 +292,10 @@ export function createBoardView(host, options = {}) {
   function reveal() {
     const b = chosenBounds();
     if (!b) return;
+    if (S.dim === '3d') { // the part glows: only turned over when it is on the far side
+      if (S.part) { S.side = S.part.side; solidNow?.face(S.side); refresh(); }
+      return;
+    }
     const mm = stage.mmPerPx();
     const size = Math.max(b.maxX - b.minX, b.maxY - b.minY);
     if (S.part && size / mm < 16) { stage.zoomTo(b, { minMm: size * 14, pad: 0 }); return; }
@@ -232,11 +306,11 @@ export function createBoardView(host, options = {}) {
     if (!S.part || size / mm > Math.min(w, high)) stage.zoomTo(b, { minMm: size, pad: 0.12 });
     else { const v = stage.getView(); stage.setView({ ...v, cx: (b.minX + b.maxX) / 2, cy: (b.minY + b.maxY) / 2 }); }
   }
-  /** What a press at a point means: a pad first, then the part there, then a track, a via or an area. */
-  function what(x, y, slack) {
-    const near = S.side === 'bottom' ? inView().reverse() : inView();
+  /** What a press at a point means: a pad first, then the part there, then a track, a via or an area. In 3D the press knows its side or layer. */
+  function what(x, y, slack, { side = S.side, layer = null } = {}) {
+    const near = layer ? [layer] : side !== S.side ? [model.outer[side]].filter(Boolean) : S.side === 'bottom' ? inView().reverse() : inView();
     const hit = model.copperAt(x, y, near, slack);
-    const part = model.partAt(x, y, S.side) ?? model.partAt(x, y, S.side, slack);
+    const part = model.partAt(x, y, side) ?? model.partAt(x, y, side, slack);
     if (hit?.kind === 'pad' && hit.ref && model.part(hit.ref)) return { part: hit.ref, pad: hit.number };
     if (part && !(S.look === 'xray' && hit && hit.kind !== 'zone')) return { part: part.ref };
     return hit?.net ? { net: hit.net } : null;
@@ -273,13 +347,20 @@ export function createBoardView(host, options = {}) {
   root.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, select')) return;
     const v = stage.getView();
+    const flat = S.dim === '2d';
     const move = (x, y) => stage.setView({ ...v, cx: v.cx + (x * (S.side === 'bottom' ? -1 : 1) * 60) / v.s, cy: v.cy + (y * 60) / v.s });
     const zoom = (k) => stage.setView({ ...v, s: v.s * k });
     const step = (by) => { const g = S.part && model.same(S.part.ref); if (g?.length > 1) { select({ part: g[(g.indexOf(S.part) + by + g.length) % g.length].ref }); reveal(); } };
     const keys = {
-      ArrowLeft: () => move(-1, 0), ArrowRight: () => move(1, 0), ArrowUp: () => move(0, 1), ArrowDown: () => move(0, -1),
-      '+': () => zoom(1.4), '=': () => zoom(1.4), '-': () => zoom(1 / 1.4), 0: () => stage.fit(),
-      t: () => set({ side: 'top' }), b: () => set({ side: 'bottom' }), x: () => set({ look: S.look === 'xray' ? 'real' : 'xray' }),
+      ...(flat ? {
+        ArrowLeft: () => move(-1, 0), ArrowRight: () => move(1, 0), ArrowUp: () => move(0, 1), ArrowDown: () => move(0, -1),
+        '+': () => zoom(1.4), '=': () => zoom(1.4), '-': () => zoom(1 / 1.4),
+      } : {
+        ArrowLeft: () => solidNow?.turn(-1, 0), ArrowRight: () => solidNow?.turn(1, 0), ArrowUp: () => solidNow?.turn(0, 1), ArrowDown: () => solidNow?.turn(0, -1),
+        '+': () => solidNow?.turn(0, 0, 1 / 1.25), '=': () => solidNow?.turn(0, 0, 1 / 1.25), '-': () => solidNow?.turn(0, 0, 1.25),
+      }),
+      ...(makeSolid ? { 2: () => set({ dim: '2d' }), 3: () => set({ dim: '3d' }) } : {}),
+      0: fit, t: () => look('top'), b: () => look('bottom'), x: () => set({ look: S.look === 'xray' ? 'real' : 'xray' }),
       m: () => measuring(stage.tool !== 'measure'), l: () => popup(pop.hidden), z: zoomTo, n: () => step(1), p: () => step(-1),
       '/': () => { listed(true); panel.focusSearch(); },
       Escape: () => { if (!pop.hidden) { popup(false); bar.layers.focus(); } else if (stage.tool === 'measure') measuring(false); else if (S.part || S.net) select(null); else return false; return true; },
@@ -291,6 +372,10 @@ export function createBoardView(host, options = {}) {
 
   // --- the state
   function refresh() {
+    pressed(bar.flat, S.dim === '2d');
+    pressed(bar.solid, S.dim === '3d');
+    bar.measure.disabled = S.dim === '3d';
+    if (S.dim === '3d' && stage.tool === 'measure') measuring(false);
     pressed(bar.top, S.side === 'top');
     pressed(bar.bottom, S.side === 'bottom');
     pressed(bar.real, S.look === 'real');
@@ -304,22 +389,25 @@ export function createBoardView(host, options = {}) {
     say();
     changed();
   }
-  function set({ side: to, look, layers, show } = {}) {
+  function set({ side: to, look, layers, show, dim, apart } = {}) {
     if (to) S.side = to === 'bottom' ? 'bottom' : 'top';
     if (look === 'real' && painted) noFace = ''; // asked for again: tried again
     if (look) S.look = (look === 'xray' && model.layers.length) || !painted ? 'xray' : 'real';
     if (layers !== undefined) S.layers = layers && model.layers.some((l) => !layers.includes(l)) ? model.layers.filter((l) => layers.includes(l)) : null;
+    if (dim === '2d' && S.dim === '3d' && !to && S.part && !S.pad) S.side = S.part.side; // back to the side the part is on
+    if (dim) S.dim = dim === '3d' && makeSolid ? '3d' : '2d';
+    if (Number.isFinite(apart)) S.apart = Math.min(1, Math.max(0, apart));
     if (show) for (const key of Object.keys(SWITCHES)) if (typeof show[key] === 'boolean') S.show[key] = show[key];
     refresh();
   }
-  const getState = () => ({ part: S.part?.ref ?? null, pad: S.pad ? String(S.pad.number) : null, net: S.part ? null : S.net, side: S.side, look: S.look, layers: S.layers && [...S.layers], show: { ...S.show }, region: stage.getRegion() });
+  const getState = () => ({ part: S.part?.ref ?? null, pad: S.pad ? String(S.pad.number) : null, net: S.part ? null : S.net, side: S.side, look: S.look, layers: S.layers && [...S.layers], show: { ...S.show }, region: stage.getRegion(), dim: S.dim, apart: S.apart });
   /** Shows a state (getState(), or parseBoardState() of a link). Something the board doesn't have is said, not guessed. */
   function setState(s = {}) {
     const asked = s.part || s.net;
     if (asked || 'part' in s || 'net' in s) select(asked ? s : null, { quiet: true });
     const found = !asked || S.part || S.net;
     const lost = found && s.part && s.pad && !S.pad;
-    set({ side: s.side ?? undefined, look: s.look ?? undefined, layers: s.layers, show: s.show });
+    set({ side: s.side ?? undefined, look: s.look ?? undefined, layers: s.layers, show: s.show, dim: s.dim, apart: s.apart });
     if (s.region !== undefined) stage.setRegion(s.region);
     if (s.region === null && asked && found) reveal();
     if (!found) problem = `${asked} is not on this board`;
@@ -332,21 +420,13 @@ export function createBoardView(host, options = {}) {
     later = setTimeout(() => { if (!destroyed) { const state = getState(); emit('change', { state, link: formatBoardState(state) }); } }, 200);
   }
   stage.on('view', changed);
-  let slow = null; // drawing that takes a moment is shown to be going on
-  stage.on('busy', (e) => {
-    clearTimeout(slow);
-    if (e.busy) slow = setTimeout(() => { busy.hidden = false; }, 250); else busy.hidden = true;
-  });
+  stage.on('busy', (e) => working(e.busy ? 1 : -1));
   stage.on('error', ({ error }) => {
     letGo();
     if (S.look === 'real') {
       // no WebGL here, or a layer that can't be read: the copper needs neither
       noFace = 'The real board can’t be drawn here';
-      broken = noFace;
-      if (model.layers.length) {
-        set({ look: 'xray' });
-        setTimeout(() => { broken = ''; if (!destroyed) say(); }, 4000);
-      }
+      if (model.layers.length) { set({ look: 'xray' }); note(noFace); } else broken = noFace;
     }
     say();
     emit('error', { error });
@@ -361,9 +441,12 @@ export function createBoardView(host, options = {}) {
     getState, setState,
     /** The state as a link's parameters: { part: 'U1', side: 'bottom', ... }. */
     link: () => formatBoardState(getState()),
-    zoomTo, fit: () => stage.fit(),
-    setTheme(next) { if (next) root.dataset.theme = next; else delete root.dataset.theme; },
-    ready: () => stage.ready(),
+    zoomTo, fit,
+    setTheme(next) { if (next) root.dataset.theme = next; else delete root.dataset.theme; solidNow?.setTheme(dark() ? 'dark' : 'light'); },
+    /** Resolves once what is on show is drawn. */
+    async ready() { if (S.dim === '3d') await drawing; else await stage.ready(); },
+    /** The 3D half (its viewer and what it matched), or null while it wasn't opened. */
+    get solid() { return solidNow; },
     on(name, fn) {
       if (!listeners.has(name)) listeners.set(name, new Set());
       listeners.get(name).add(fn);
@@ -373,6 +456,8 @@ export function createBoardView(host, options = {}) {
       destroyed = true;
       clearTimeout(later);
       clearTimeout(slow);
+      clearTimeout(noted);
+      solidNow?.destroy();
       cancelAnimationFrame(waiting);
       marks.remove();
       stage.destroy();
