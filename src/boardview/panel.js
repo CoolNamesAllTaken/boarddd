@@ -18,9 +18,10 @@ const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * The panel in `host`. `act`: { select({ part, pad, net }), zoom(), clear(), hover(part), follow(link) }; `links(item)`: what
+ * `later`: the nets can still be handed in; the list says so and a press on its tab asks (`act.more()`).
  * a page adds to a card, [{ label, title, href }]; `facts(item)`: lines it adds to one, [{ label, text, title }].
  */
-export function createPanel(host, model, act, { links = null, facts = null } = {}) {
+export function createPanel(host, model, act, { links = null, facts = null, later = false } = {}) {
   let tab = 'parts';
   let query = '';
   let chosen = { part: null, pad: null, net: null };
@@ -31,7 +32,7 @@ export function createPanel(host, model, act, { links = null, facts = null } = {
   const find = h('label', { class: 'bdv-find' }, icon('search'), input);
   const tabs = {
     parts: button({ 'aria-label': 'Parts', on: { click: () => show('parts') } }, `Parts ${model.parts.length}`),
-    nets: button({ 'aria-label': 'Nets', on: { click: () => show('nets') } }, `Nets ${model.nets.filter((n) => !n.unconnected).length}`),
+    nets: button({ 'aria-label': 'Nets', on: { click: () => { show('nets'); if (later) act.more(); } } }, later ? 'Nets' : `Nets ${model.nets.filter((n) => !n.unconnected).length}`),
   };
   const tabBar = h('div', { class: 'bdv-tabs', role: 'group', 'aria-label': 'List' }, tabs.parts, tabs.nets);
   const list = h('div', { class: 'bdv-list', role: 'region', 'aria-label': 'Parts and nets' });
@@ -75,7 +76,7 @@ export function createPanel(host, model, act, { links = null, facts = null } = {
       if (!rows.length) rows.push(nothing(model.data.missing.parts ?? 'No parts'));
     } else {
       rows.push(...model.nets.filter((n) => !n.unconnected).map(netRow));
-      if (!rows.length) rows.push(nothing(model.data.missing.nets ?? 'No nets'));
+      if (!rows.length) rows.push(nothing(later ? 'Not loaded yet' : model.data.missing.nets ?? 'No nets'));
     }
     tabBar.hidden = !!query.trim();
     for (const [key, node] of Object.entries(tabs)) node.setAttribute('aria-pressed', String(key === tab));
@@ -203,6 +204,7 @@ export function createPanel(host, model, act, { links = null, facts = null } = {
     },
     /** The card again, with what `links` and `facts` say now. */
     refresh() { const at = card.scrollTop; this.set(chosen, { fromList: true }); card.scrollTop = at; },
+    show,
     focusSearch() { input.focus(); input.select(); },
   };
 }

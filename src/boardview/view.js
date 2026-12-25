@@ -29,15 +29,17 @@ const nothing = () => draw(() => {});
  *   links      (item) => [{ label, title?, href? }] on a part's ({ part, mpn, value }) or a net's ({ net }) card; one without
  *              href raises 'follow'
  *   facts      (item) => [{ label, text, title? }]: lines a page adds to the same cards (where a part lies, who places it)
+ *   later      ['nets']: the copper with its nets is not handed in yet but can be. X-ray and the list of nets stay pressable, and a
+ *              press, or a state that needs them, raises 'more' { want: 'nets', link }: open the whole board with that link
  *   solid      the 3D half: boardview3d's createSolidView, or a function that loads it first:
  *              async (...a) => (await import('boarddd/boardview3d')).createSolidView(...a). Without it there is no 3D
  *   models     for the 3D: { glb, dracoLoader? } or a function that returns it (called when the 3D is first opened)
  *   injectCss  false under a policy without inline styles: ship BOARD_VIEW_CSS and STAGE_CSS yourself
  * Events (`on(name, fn)` returns the way to stop): 'change' { state, link }, 'select' { part, pad, net }, 'follow' { item, ... },
- * 'error' { error }.
+ * 'more' { want, link } (see `later`), 'error' { error }.
  */
 export function createBoardView(host, options = {}) {
-  const { data, palette = {}, rendererOptions = {}, links = null, facts = null, injectCss = true, theme = null, solid: makeSolid = null } = options;
+  const { data, palette = {}, rendererOptions = {}, links = null, facts = null, later = [], injectCss = true, theme = null, solid: makeSolid = null } = options;
   const models = options.models ?? data.models ?? null;
   if (!data?.bounds) throw new TypeError('createBoardView needs data: boardData() or readBoardZip()');
   const model = boardModel(data);
@@ -60,6 +62,8 @@ export function createBoardView(host, options = {}) {
   let problem = ''; // about what was asked for
   let broken = ''; // about the drawing
   let destroyed = false;
+  const netsLater = later.includes('nets') && !model.layers.length;
+  let asked = 0; // when the nets were asked for
 
   // --- the page
   const tag = h('div', { class: 'bdv-tag', role: 'status', hidden: true });
@@ -284,7 +288,8 @@ export function createBoardView(host, options = {}) {
     clear: () => select(null),
     hover: (part) => { S.hot = part; marks.redraw(); },
     follow: (link) => emit('follow', link),
-  }, { links, facts });
+    more: () => more({ list: 'nets' }),
+  }, { links, facts, later: netsLater });
 
   /** Chooses { part, pad, net } (names; a pad brings its net) or null. Returns whether the board has it. */
   function select(what, { fromList = false, quiet = false } = {}) {
@@ -394,6 +399,18 @@ export function createBoardView(host, options = {}) {
   });
 
   // --- the state
+  /** Asks the page for the nets, with a link to what was wanted; again when nothing came for a while. */
+  let wanted = null;
+  function more(what = {}) {
+    if (!netsLater) return;
+    if (wanted) { Object.assign(wanted, what); return; } // still the same press or link
+    if (Date.now() - asked < 10_000) return;
+    asked = Date.now();
+    wanted = { ...what };
+    note('Loading the nets');
+    // a moment later: a link given at the start asks before anybody can listen
+    setTimeout(() => { const link = { ...linkNow(), ...wanted }; wanted = null; if (!destroyed) emit('more', { want: 'nets', link }); });
+  }
   function refresh() {
     pressed(bar.flat, S.dim === '2d');
     pressed(bar.solid, S.dim === '3d');
@@ -405,8 +422,8 @@ export function createBoardView(host, options = {}) {
     pressed(bar.xray, S.look === 'xray');
     bar.real.disabled = !painted;
     bar.real.title = noFace || 'As the board comes back';
-    bar.xray.disabled = !model.layers.length;
-    if (!model.layers.length) bar.xray.title = data.missing.nets;
+    bar.xray.disabled = !model.layers.length && !netsLater;
+    if (!model.layers.length && !netsLater) bar.xray.title = data.missing.nets;
     if (!pop.hidden) switches();
     paint();
     say();
@@ -414,6 +431,7 @@ export function createBoardView(host, options = {}) {
   }
   function set({ side: to, look, layers, show, dim, apart } = {}) {
     if (to) S.side = to === 'bottom' ? 'bottom' : 'top';
+    if (look === 'xray' && netsLater) more({ look: 'xray' });
     if (look === 'real' && painted) noFace = ''; // asked for again: tried again
     if (look) S.look = (look === 'xray' && model.layers.length) || !painted ? 'xray' : 'real';
     if (layers !== undefined) S.layers = layers && model.layers.some((l) => !layers.includes(l)) ? model.layers.filter((l) => layers.includes(l)) : null;
@@ -426,24 +444,27 @@ export function createBoardView(host, options = {}) {
   const getState = () => ({ part: S.part?.ref ?? null, pad: S.pad ? String(S.pad.number) : null, net: S.part ? null : S.net, side: S.side, look: S.look, layers: S.layers && [...S.layers], show: { ...S.show }, region: stage.getRegion(), dim: S.dim, apart: S.apart });
   /** Shows a state (getState(), or parseBoardState() of a link). Something the board doesn't have is said, not guessed. */
   function setState(s = {}) {
-    const asked = s.part || s.net;
-    if (asked || 'part' in s || 'net' in s) select(asked ? s : null, { quiet: true });
-    const found = !asked || S.part || S.net;
+    const wantedNow = s.part || s.net;
+    if (wantedNow || 'part' in s || 'net' in s) select(wantedNow ? s : null, { quiet: true });
+    const found = !wantedNow || S.part || S.net;
     const lost = found && s.part && s.pad && !S.pad;
     // a link that names no side: the part's own, else the top
     set({ side: s.side ?? ('side' in s ? S.part?.side ?? 'top' : undefined), look: s.look ?? undefined, layers: s.layers, show: s.show, dim: s.dim, apart: s.apart });
     if (s.region !== undefined) stage.setRegion(s.region);
-    if (s.region === null && asked && found) reveal();
-    if (!found) problem = `${asked} is not on this board`;
+    if (s.region === null && wantedNow && found) reveal();
+    if (s.list === 'nets') panel.show('nets');
+    // what only the nets can answer is asked for, not denied
+    if (netsLater && (s.net && !s.part || lost)) more({ ...(s.part ? { part: s.part, pad: String(s.pad) } : { net: s.net }), ...(s.look === 'xray' ? { look: 'xray' } : {}) });
+    else if (!found) problem = `${wantedNow} is not on this board`;
     else if (lost) problem = `${s.part} has no pad ${s.pad}`;
     say();
   }
   /** The state as a link; a part on the bottom that is looked at from the top says so. */
   const linkNow = () => ({ ...formatBoardState(getState()), ...(S.part?.side === 'bottom' && S.side === 'top' ? { side: 'top' } : {}) });
-  let later = null;
+  let saying = null;
   function changed() {
-    clearTimeout(later);
-    later = setTimeout(() => { if (!destroyed) emit('change', { state: getState(), link: linkNow() }); }, 200);
+    clearTimeout(saying);
+    saying = setTimeout(() => { if (!destroyed) emit('change', { state: getState(), link: linkNow() }); }, 200);
   }
   stage.on('view', changed);
   stage.on('busy', (e) => working({ flat: e.busy }));
@@ -482,7 +503,7 @@ export function createBoardView(host, options = {}) {
     },
     destroy() {
       destroyed = true;
-      clearTimeout(later);
+      clearTimeout(saying);
       clearTimeout(slow);
       clearTimeout(noted);
       solidNow?.destroy();

@@ -109,7 +109,7 @@ f); `picture(bounds, show, under)` returns the canvas, usually `facePicture()`'s
 `view.link()` and the `change` event give what is on show as short strings; only what differs from a freshly opened board.
 
 `part` `pad` `net` · `side=bottom` (without it: the side the part is on, else the top) · `look=xray` · `on=F.Cu,In1.Cu` (X-ray layers) · `off=mask,silk` `with=paste,names`
-(switches) · `z=cx,cy,w` (the area on show) · `dim=3d` `apart=0.5`
+(switches) · `z=cx,cy,w` (the area on show) · `list=nets` · `dim=3d` `apart=0.5`
 
 `parseBoardState(params)` reads them back and leaves out what it can't read. A part, pad or net that the board doesn't have
 is said over the board. Which design it is stays the page's business.
@@ -128,7 +128,7 @@ and `worker-src blob:` for a Draco-compressed model. Messages, all `{ boardview:
 
 | to the frame | |
 |---|---|
-| `open` | `wasm`, `board` (ArrayBuffers: `wasm_gerber_processor_bg.wasm`, the zip); `link`, `theme`, `list`, `links: { part: [{ id, label }], net: [...] }`; with 3D `glb` (else the zip's `board.glb`) and `dracoDecoder: { js, wasm }` for a compressed one |
+| `open` | `wasm`, `board` (ArrayBuffers: `wasm_gerber_processor_bg.wasm`, the zip); `link`, `theme`, `list`, `links: { part: [{ id, label }], net: [...] }`, `later: ['nets']`; with 3D `glb` (else the zip's `board.glb`) and `dracoDecoder: { js, wasm }` for a compressed one |
 | `show` | `link` |
 | `theme` | `light`, `dark` or null |
 
@@ -139,7 +139,15 @@ and `worker-src blob:` for a Draco-compressed model. Messages, all `{ boardview:
 | `change` | `link` |
 | `select` | `part`, `pad`, `net` |
 | `follow` | a button of `links` was pressed: `id`, and `part`, `mpn`, `value` or `net` |
+| `more` | `want: 'nets'`, `link`: see below |
+| `hand` | somebody pressed something in the frame; at most once a second, never for a key |
+| `free` | after that press nothing in the frame waits for typing: the page may take the focus back |
 | `error` | `message` |
+
+**The nets later.** `nets.json` and the inner layers are most of a board file. A page can hand in the file without them and
+`later: ['nets']` (in the frame's `open`, or as an option of `createBoardView`): the faces, parts and pin 1 are there, X-ray and the list
+of nets stay pressable. When somebody presses one, or a link asks for a net, `more` comes with the link of what was wanted: open the
+whole file with that link.
 
 ## Looks
 

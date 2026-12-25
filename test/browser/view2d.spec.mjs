@@ -483,6 +483,27 @@ test('a broken source reports an error event, the rest of the scene still draws'
   expect(res.tiles).toEqual([true, false]);
 });
 
+test('moving on drops what was planned for the places left behind; what is looked at comes before the whole', async ({ page }) => {
+  const res = await page.evaluate(async () => {
+    const { view2d } = window.v2;
+    const s = window.v2.mount({ bounds: { minX: 0, maxX: 100, minY: 0, maxY: 100 }, maxPixels: 1e6, settleMs: 20 });
+    const drawn = [];
+    const slow = view2d.draw(async (g, job) => { drawn.push([Math.round(job.rect.maxX - job.rect.minX), Math.round((job.rect.minX + job.rect.maxX) / 2)]); await new Promise((r) => setTimeout(r, 120)); g.fillStyle = '#123456'; g.fillRect(0, 0, 100, 100); });
+    s.setScene([{ layers: [{ content: slow }, { content: view2d.draw(slow.draw) }] }]);
+    await s.ready();
+    drawn.length = 0;
+    const places = [10, 25, 40, 55, 70, 85];
+    for (const x of places) { s.zoomTo({ minX: x - 1, maxX: x + 1, minY: 49, maxY: 51 }); await new Promise((r) => setTimeout(r, 60)); }
+    await s.ready();
+    const wide = (d) => d[0] > 50;
+    return { near: drawn.filter((d) => !wide(d)).map((d) => d[1]), firstWide: drawn.findIndex(wide), lastNear: drawn.findLastIndex((d) => !wide(d)), sharp: s.stats().tiles[0].every((t) => t.base && t.detail) };
+  });
+  expect(res.near.length).toBeLessThan(9); // twelve when every place is drawn for both layers
+  expect(res.near.slice(-2)).toEqual([85, 85]);
+  expect(res.sharp).toBe(true);
+  if (res.firstWide >= 0) expect(res.firstWide).toBeGreaterThan(res.lastNear);
+});
+
 test('setLayer changes one layer in place: the pane stays, the old picture until the new one; null clears it', async ({ page }) => {
   const res = await page.evaluate(async () => {
     const { view2d } = window.v2;

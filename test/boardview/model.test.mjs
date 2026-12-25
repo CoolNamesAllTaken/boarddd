@@ -99,6 +99,8 @@ test('two pads: marked unless the reference says it goes either way and no word 
   }
   assert.equal(polar('R1', {}, ['A', 'K']), true, 'its pads say it');
   assert.equal(polar('C1', { value: '100uF' }), null, 'nothing to tell by');
+  const light = boardModel(boardData({ parts: [{ ref: 'U1', x: 0, y: 0, box: [-1, -1, 1, 1], pin1: [1, 1], pads: { 1: 'A', 2: 'B', 3: 'C' } }, { ref: 'R1', x: 0, y: 0, pads: { 1: 'A', 2: 'B' } }] }));
+  assert.deepEqual([light.part('U1').polar, light.part('R1').polar], [true, false], 'without the copper the list names the pads');
   assert.equal(polar('D1', { polar: false }), false, 'the list knows better');
   assert.equal(polar('R1', {}, ['1', '1']), false, 'one pad in two pieces');
 });

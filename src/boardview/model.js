@@ -95,7 +95,7 @@ const NO_DIRECTION = /\b(non|not|un) ?polari[sz]ed\b|\bnonpolari[sz]ed\b/i;
  */
 function isPolar(part, pads) {
   if (part.polar != null) return part.polar;
-  const numbers = new Set(pads.map((p) => String(p.number ?? '')));
+  const numbers = new Set(pads.length ? pads.map((p) => String(p.number ?? '')) : Object.keys(part.pads ?? {})); // without the copper, as the list names them
   if (numbers.size > 2) return true;
   if (numbers.size < 2) return false;
   if ([...numbers].some((n) => /^([AK]|[+-]|anode|cathode)$/i.test(n))) return true;

@@ -13,7 +13,7 @@ export function runFrame({ solid = null, draco = null } = {}) {
   const say = (type, more = {}) => outside.postMessage({ boardview: 1, type, ...more }, origin);
   const message = (error) => String(error?.message || error).slice(0, 500);
 
-  async function open({ wasm, board, glb = null, dracoDecoder = null, link = null, theme = null, list = true, links = null }) {
+  async function open({ wasm, board, glb = null, dracoDecoder = null, link = null, theme = null, list = true, links = null, later = [] }) {
     opening += 1;
     const mine = opening;
     const data = await readBoardZip(board);
@@ -34,7 +34,7 @@ export function runFrame({ solid = null, draco = null } = {}) {
       return found && { ...found, dracoLoader };
     };
     const next = createBoardView(host, {
-      data, theme, list, solid, models,
+      data, theme, list, solid, models, later: Array.isArray(later) ? later : [],
       state: link ? parseBoardState(link) : null,
       rendererOptions: { wasmModule: glue, wasmInitInput: { module_or_path: wasm } },
       links: links ? (item) => (item.part ? links.part : links.net) ?? [] : null,
@@ -42,6 +42,7 @@ export function runFrame({ solid = null, draco = null } = {}) {
     view = next;
     next.on('change', (e) => say('change', { link: e.link }));
     next.on('select', (e) => say('select', e));
+    next.on('more', (e) => say('more', e));
     next.on('follow', ({ id, item }) => say('follow', { id, ...item }));
     next.on('error', ({ error }) => say('error', { message: message(error) }));
     await next.ready();
@@ -55,6 +56,18 @@ export function runFrame({ solid = null, draco = null } = {}) {
     if (type === 'open') open(rest).catch((error) => say('error', { message: message(error) }));
     else if (type === 'show') view?.setState(parseBoardState(rest.link ?? {}));
     else if (type === 'theme') view?.setTheme(rest.theme);
+  });
+  // Somebody is there: for a page that signs out without a hand. A press alone counts, no key: a scanner types too.
+  let hand = -Infinity;
+  globalThis.addEventListener('pointerdown', (event) => {
+    if (!event.isTrusted || event.timeStamp - hand < 1000) return;
+    hand = event.timeStamp;
+    say('hand');
+  }, true);
+  // After this press nobody types in here: the page may take the focus back (a scanner types into whatever has it). On click:
+  // with a finger the focus comes only after pointerup.
+  globalThis.addEventListener('click', (event) => {
+    if (event.isTrusted && !document.activeElement?.matches('input:not([type=range]), textarea, select')) say('free');
   });
   say('ready');
 }

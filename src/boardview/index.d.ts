@@ -160,11 +160,13 @@ export type BoardViewState = {
   layers?: string[] | null;
   show?: Partial<Record<SwitchName, boolean>>;
   region?: Region | null;
+  /** The list beside the board; null: the parts, or what is chosen. */
+  list?: 'nets' | null;
   dim?: '2d' | '3d';
   /** 3D X-ray: how far the layers are taken apart, 0..1. */
   apart?: number;
 };
-export type LinkKey = 'part' | 'pad' | 'net' | 'side' | 'look' | 'on' | 'off' | 'with' | 'z' | 'dim' | 'apart';
+export type LinkKey = 'part' | 'pad' | 'net' | 'side' | 'look' | 'on' | 'off' | 'with' | 'z' | 'list' | 'dim' | 'apart';
 export type BoardLink = Partial<Record<LinkKey, string>>;
 export declare const LINK_KEYS: readonly LinkKey[];
 export declare const SWITCHES: Readonly<Record<SwitchName, boolean>>;
@@ -191,6 +193,8 @@ export type BoardViewOptions = {
   links?: ((item: CardItem) => CardLink[] | null | undefined) | null;
   /** Lines added to a card; one without text is left out. */
   facts?: ((item: CardItem) => CardFact[] | null | undefined) | null;
+  /** What is not handed in yet but can be: raises 'more' when somebody wants it. */
+  later?: 'nets'[];
   injectCss?: boolean;
 };
 /** What boardview3d's createSolidView is handed, and what it gives back. */
@@ -227,6 +231,7 @@ export type BoardViewEvents = {
   change: { state: BoardViewState; link: BoardLink };
   select: { part: string | null; pad: string | null; net: string | null };
   follow: CardLink & { item: CardItem };
+  more: { want: 'nets'; link: BoardLink };
   error: { error: unknown };
 };
 export type BoardView = {

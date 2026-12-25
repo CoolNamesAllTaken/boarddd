@@ -157,6 +157,7 @@ def read_files(files: Mapping[str, bytes], *, name: str | None = None, conventio
     outline_at = len(warnings)
     board.drills = _drills(files, layers, warnings)
     board.components = _components(files, by_kind.get(FabFile.PLACEMENT, []), warnings)
+
     # Its pads and holes can tell the board from a drawing sheet on the outline layer when no job file has its size;
     # without pads nothing does: a few holes may all lie in one cutout.
     def around() -> list[tuple[float, float]]:

@@ -346,6 +346,42 @@ test.describe('fingers', () => {
   });
 });
 
+test('the nets can come later: faces, parts and pin 1 at once, what needs the nets asks for them with its link', async ({ page }) => {
+  const errors = await open(page);
+  const light = (state) => page.evaluate(async (st) => {
+    window.said.length = 0;
+    const d = boardview.boardData({ ...data, top: data.faces.top, bottom: data.faces.bottom, copper: null, parts: data.parts.map((p) => {
+      // as a server writes them: each with its own frame, pin 1 and pads
+      const { bounds: b, pin1 } = window.full.part(p.ref);
+      return { ...p, rotation: 0, pin1, box: b && [b.minX - p.x, b.minY - p.y, b.maxX - p.x, b.maxY - p.y], pads: Object.fromEntries(window.full.pads(p.ref).map((q) => [q.number, q.net])) };
+    }) });
+    await open_({ data: d, later: ['nets'], state: st && boardview.parseBoardState(st) });
+  }, state);
+  const asked = () => page.evaluate(() => said.filter((e) => e.name === 'more').map(({ want, link }) => ({ want, link })));
+  const marks = await page.evaluate(() => { window.full = view.model; return document.querySelectorAll('.bdv-pin1').length; });
+  await light(null);
+  await expect(page.locator('.bdv-pin1')).toHaveCount(marks);
+  await page.getByRole('button', { name: 'Nets', exact: true }).click();
+  await expect(page.locator('.bdv-list')).toHaveText('Not loaded yet');
+  await expect(page.locator('.bdv-tag')).toHaveText('Loading the nets');
+  await expect.poll(() => asked()).toEqual([{ want: 'nets', link: { list: 'nets' } }]);
+  await page.getByRole('button', { name: 'X-ray', exact: true }).click(); // still under way: not asked twice
+  expect((await asked()).length).toBe(1);
+  expect((await state(page)).look).toBe('real');
+  await light(null);
+  await page.locator('.bdv-refs button', { hasText: /^U2$/ }).click();
+  await page.getByRole('button', { name: 'X-ray', exact: true }).click();
+  await expect.poll(() => asked()).toEqual([{ want: 'nets', link: { part: 'U2', look: 'xray' } }]);
+  await light({ net: 'GND', look: 'xray', side: 'bottom' });
+  await expect.poll(() => asked()).toEqual([{ want: 'nets', link: { net: 'GND', look: 'xray', side: 'bottom' } }]);
+  // the whole board with that link: where the press wanted to go
+  await page.evaluate(async (link) => { await open_({ state: boardview.parseBoardState(link) }); }, (await asked())[0].link);
+  expect(await state(page)).toMatchObject({ net: 'GND', look: 'xray', side: 'bottom' });
+  await page.evaluate(async () => { await open_({ state: boardview.parseBoardState({ list: 'nets' }) }); });
+  await expect(page.locator('.bdv-list .is-net').first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('in a closed frame: no network, no origin, the board handed in as bytes', async ({ page }) => {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -362,6 +398,15 @@ test('in a closed frame: no network, no origin, the board handed in as bytes', a
   await expect(frame.locator('.bdv-bar').getByRole('button', { name: 'The real board' })).toHaveAttribute('aria-pressed', 'true');
   await shot(page, 'boardview-frame');
   await frame.getByRole('button', { name: 'Part', exact: true }).click();
+  // a hand in the frame is heard of, at most once a second; after a press the page may have the focus back, not while somebody types
+  const count = (type) => page.evaluate((t) => window.said.filter((x) => x.type === t).length, type);
+  expect(await count('hand')).toBe(1);
+  await expect.poll(() => count('free')).toBe(1);
+  await page.waitForTimeout(1100);
+  await frame.locator('.bdv-find input').click();
+  await page.keyboard.type('u2');
+  expect(await count('hand')).toBe(2);
+  expect(await count('free')).toBe(1);
   await expect.poll(() => last('follow')).toMatchObject({ id: 'record', part: 'U2' });
   await page.evaluate(() => window.tell({ type: 'show', link: { net: 'GND', side: 'bottom' } }));
   await expect.poll(() => last('change')).toMatchObject({ link: { net: 'GND', side: 'bottom' } });

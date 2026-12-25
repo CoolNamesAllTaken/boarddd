@@ -246,6 +246,7 @@ export function createStage(container, options = {}) {
 
   let busyShown = false;
   let jobsLeft = 0; // tiles still to render in the current pass
+  let latest = 0; // the newest pass asked for: an older one stops after the tile it is at
 
   function settle(ms = opt.settleMs) {
     clearTimeout(settleTimer);
@@ -266,7 +267,8 @@ export function createStage(container, options = {}) {
 
   function resharpen() {
     busy++;
-    work = work.then(sharpenNow).catch((e) => emit('error', { error: e })).finally(() => { busy--; checkIdle(); });
+    const mine = ++latest;
+    work = work.then(() => sharpenNow(mine)).catch((e) => emit('error', { error: e })).finally(() => { busy--; checkIdle(); });
   }
 
   /*
@@ -359,16 +361,25 @@ export function createStage(container, options = {}) {
         if (!slot.detail || slot.stale || !contains(slot.detail.rect, now) || offBy(slot.detail.r, detailR) || offGrid(slot.detail)) jobs.push({ slot, area: zone, r: detailR, pane: pane.index, layer: li, kind: 'detail' });
       }
     }
-    return jobs;
+    // what is not there at all, then what is looked at; the whole at a finer grain (many times the pixels) when nothing else waits
+    const rank = (j) => (!j.slot.base || j.slot.stale ? 0 : j.kind === 'detail' ? 1 : 2);
+    return jobs.sort((a, b) => rank(a) - rank(b));
   }
 
-  async function sharpenNow() {
-    if (destroyed) return;
+  async function sharpenNow(mine) {
+    if (destroyed || mine !== latest) return; // the newer pass plans for the view and the content as they are then
     const jobs = plan();
     jobsLeft = jobs.length;
     updateBusy();
     try {
-      for (const j of jobs) { await renderTile(j.slot, j.area, j.r, j.pane, j.layer, j.kind); jobsLeft--; }
+      for (const j of jobs) {
+        // A tile is drawn in one go and holds up the page meanwhile. So presses and moves are let in between two, and when one
+        // has moved the view (a pass is waiting to start), what is left was for a place nobody looks at any more.
+        await new Promise((resolve) => { setTimeout(resolve); });
+        if (destroyed || settleTimer || mine !== latest) break;
+        await renderTile(j.slot, j.area, j.r, j.pane, j.layer, j.kind);
+        jobsLeft--;
+      }
     } finally {
       jobsLeft = 0;
     }
