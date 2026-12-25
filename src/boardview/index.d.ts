@@ -90,6 +90,8 @@ export type BoardData = {
   faces: Record<BoardSide, BoardFace>; copper: Copper | null; parts: BoardPart[]; models: BoardModelsSource;
   /** What the files don't have, in words: { nets?, parts?, outline?, ... }. */
   missing: Record<string, string>;
+  /** Whether the files name the nets: all ('x2'), some ('mixed'), none ('geometry': traced from the copper); null: not said. */
+  netNames: 'x2' | 'mixed' | 'geometry' | null;
 };
 export declare function boardData(input?: BoardInput): BoardData;
 /** From the zip a server writes: board.json, top|bottom/{copper,mask,silk,paste}.gbr, nets.json, parts.json, board.glb. */

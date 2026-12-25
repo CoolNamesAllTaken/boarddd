@@ -382,6 +382,24 @@ test('the nets can come later: faces, parts and pin 1 at once, what needs the ne
   expect(errors).toEqual([]);
 });
 
+test('a board whose files name no nets says so, over the list and where nothing is found; others say nothing', async ({ page }) => {
+  const errors = await open(page);
+  const list = page.locator('.bdv-list');
+  const as = async (names) => {
+    await page.evaluate(async (n) => { await open_({ data: boardview.boardData({ ...data, top: data.faces.top, bottom: data.faces.bottom, copper: { ...data.copper, meta: n ? { names: n } : {} } }), state: boardview.parseBoardState({ list: 'nets' }) }); }, names);
+    await expect(list.locator('.is-net').first()).toBeVisible();
+    const over = await list.locator('.bdv-hint').allTextContents();
+    await page.locator('.bdv-find input').fill('no such thing');
+    await expect(list.locator('.bdv-none')).toBeVisible();
+    return [...over, await list.textContent()];
+  };
+  expect(await as('geometry')).toEqual(['Traced from the copper: the files name no nets', 'Nothing by that name. The files name no nets']);
+  expect(await as('mixed')).toEqual(['Some nets have no name in the files: N1, N2 …', 'Nothing by that name. The files don’t name every net']);
+  expect(await as('x2')).toEqual(['Nothing by that name']);
+  expect(await as(null)).toEqual(['Nothing by that name']);
+  expect(errors).toEqual([]);
+});
+
 test('in a closed frame: no network, no origin, the board handed in as bytes', async ({ page }) => {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));

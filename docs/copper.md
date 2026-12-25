@@ -56,6 +56,8 @@ implicitly closed; outlines run counter-clockwise, holes clockwise.
 }
 ```
 
+- **meta**: free for the application. One word of it is read here: `names` (`x2`, `mixed`, `geometry`, as `boarddd.connectivity` says it), by
+  `boarddd/boardview`, which then says that the files name no nets, or not all.
 - **tracks**: a straight segment, or an arc through `mid` (KiCad's own representation). A full circle (a copper
   drawing) is two half arcs (`boarddd.copper.circle_halves`).
 - **vias**: `span` is the first and last copper layer of the hole; `type` is `through` (outer to outer), `blind`,
