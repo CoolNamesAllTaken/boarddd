@@ -4,6 +4,7 @@
 <title>boarddd/boardview tests</title>
 <style>html, body { margin: 0; height: 100%; } #host { position: fixed; inset: 0; }</style>
 <div id="host"></div>
+<script src="./importmap.js"></script>
 <script type="module">
   // The open demo board in a viewer; what it says is kept in window.said. ?bare: without parts, names or paint.
   import * as boardview from '/src/boardview/index.js';
@@ -17,9 +18,11 @@
   window.said = [];
   window.boardview = boardview;
   window.data = data;
+  // ?3d: with the 3D half and kicad-cli's model of the board (it has its larger parts only)
+  const three = !query.has('3d') ? {} : { solid: async (...a) => (await import('/src/boardview3d/index.js')).createSolidView(...a), models: async () => ({ glb: await (await fetch('/examples/data/royalblue54L_feather/board.glb')).arrayBuffer() }) };
   window.open_ = async (options = {}) => {
     window.view?.destroy();
-    const view = boardview.createBoardView(document.getElementById('host'), { data, ...options });
+    const view = boardview.createBoardView(document.getElementById('host'), { data, ...three, ...options });
     for (const name of ['change', 'select', 'follow', 'error']) view.on(name, (e) => window.said.push({ name, ...(name === 'error' ? { error: String(e.error) } : e) }));
     window.view = view;
     await view.ready();

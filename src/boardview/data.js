@@ -64,9 +64,10 @@ function onePart(p) {
  *   copper   boarddd/copper@1 (nets, tracks, pads): without it there are no nets and no X-ray
  *   parts    [{ ref, value, mpn, description, package, side, x, y, rotation, fitted, pin1, box, pads: { number: net } }], or
  *            board@1 components; without it, one part per reference the pads name
- * Returns { name, revision, thickness_mm, colors, outline, holes, bounds, faces: { top, bottom }, copper, parts, missing }.
+ *   models   for the 3D view: { glb } (bytes of the design tool's model), or a function that returns it
+ * Returns { name, revision, thickness_mm, colors, outline, holes, bounds, faces: { top, bottom }, copper, parts, models, missing }.
  */
-export function boardData({ name = '', revision = '', thickness_mm = null, colors = {}, outline = null, holes = null, top = null, bottom = null, copper = null, parts = null, missing = {} } = {}) {
+export function boardData({ name = '', revision = '', thickness_mm = null, colors = {}, outline = null, holes = null, top = null, bottom = null, copper = null, parts = null, models = null, missing = {} } = {}) {
   const given = { top, bottom };
   const shape = [outline, top?.outline, bottom?.outline].find((o) => o?.board?.length >= 3) ?? null;
   const rings = shape && { board: shape.board, cutouts: shape.cutouts ?? [] };
@@ -88,7 +89,7 @@ export function boardData({ name = '', revision = '', thickness_mm = null, color
   if (!list.length) gaps.parts = gaps.parts || 'No parts in the files';
   const bounds = (rings && boxOf(rings.board)) || (copper && copperBox(copper)) || (drilled.length ? boxOf(drilled.map((h) => [h.x, h.y])) : null) || { minX: 0, maxX: 100, minY: 0, maxY: 100 };
   if (!rings) gaps.outline = gaps.outline || 'No board outline in the files';
-  return { name: text(name), revision: text(revision), thickness_mm, colors: colors ?? {}, outline: rings, holes: drilled, bounds, faces, copper, parts: list, missing: gaps };
+  return { name: text(name), revision: text(revision), thickness_mm, colors: colors ?? {}, outline: rings, holes: drilled, bounds, faces, copper, parts: list, models, missing: gaps };
 }
 
 function copperBox(copper) {
@@ -119,7 +120,7 @@ function partsFromPads(copper) {
 
 /**
  * The viewer's data from the zip a server writes: board.json ({ outline, holes, thickness_mm, colors, missing, name? }),
- * top|bottom/{copper,mask,silk,paste}.gbr, nets.json (copper@1), parts.json (a list, or { parts }). Files it doesn't know
+ * top|bottom/{copper,mask,silk,paste}.gbr, nets.json (copper@1), parts.json (a list, or { parts }), board.glb (the 3D model). Files it doesn't know
  * are left alone; one it can't read is an error that names it.
  */
 export async function readBoardZip(bytes) {
@@ -137,7 +138,9 @@ export async function readBoardZip(bytes) {
   if (!board) throw new Error('This is not a board file: there is no board.json in it');
   const face = (at) => ({ layers: Object.fromEntries(PAINTED.map((key, i) => [key, layers[at + i]])), missing: board.missing?.[SIDES[at / PAINTED.length]] });
   const { missing: _faces, ...rest } = board;
-  return boardData({ ...rest, copper, parts: Array.isArray(parts) ? parts : parts?.parts ?? null, top: face(0), bottom: face(PAINTED.length) });
+  // the design tool's model, if the server put it in: unpacked when the 3D view asks for it
+  const models = tree.resolve('board.glb') ? async () => ({ glb: await tree.readBytes('board.glb') }) : null;
+  return boardData({ ...rest, copper, models, parts: Array.isArray(parts) ? parts : parts?.parts ?? null, top: face(0), bottom: face(PAINTED.length) });
 }
 
 /**

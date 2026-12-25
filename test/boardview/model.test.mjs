@@ -29,6 +29,7 @@ test('names a person reads', () => {
   assert.equal(netLabel('/mcu/USB_D+'), '/mcu/USB_D+');
   assert.equal(netLabel('Net-(U1-NTC)'), 'U1 · NTC');
   assert.equal(netLabel('Net-(D3-Pad2)'), 'D3 · 2');
+  assert.equal(netLabel('Net-(U1-P1.00{slash}XL1)'), 'U1 · P1.00/XL1');
   assert.equal(netLabel('unconnected-(U2-DIO3-Pad9)'), 'U2 · pin 9, not connected');
   assert.deepEqual(netParts('~{CS}_A'), [{ text: 'CS', over: true }, { text: '_A', over: false }]);
   assert.deepEqual(netParts('<b>'), [{ text: '<b>', over: false }]);

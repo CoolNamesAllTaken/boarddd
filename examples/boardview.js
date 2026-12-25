@@ -16,7 +16,9 @@ async function board() {
 const t0 = performance.now();
 const data = await board();
 const t1 = performance.now();
-const view = createBoardView(document.getElementById('view'), { data, theme: query.get('theme'), state: parseBoardState(new URLSearchParams(location.hash.slice(1))) });
+const solid = async (...args) => (await import('boarddd/boardview3d/index.js')).createSolidView(...args); // three.js only when 3D is opened
+const models = query.has('zip') ? null : async () => ({ glb: await (await fetch('data/royalblue54L_feather/board.glb')).arrayBuffer() });
+const view = createBoardView(document.getElementById('view'), { data, solid, ...(models ? { models } : {}), theme: query.get('theme'), state: parseBoardState(new URLSearchParams(location.hash.slice(1))) });
 view.on('change', ({ link }) => history.replaceState(null, '', `#${new URLSearchParams(link)}`));
 await view.ready();
 window.boardview = { view, times: { read: t1 - t0, shown: performance.now() - t1 } };

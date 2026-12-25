@@ -8,7 +8,7 @@
   window.start = async (html, board, more = {}) => {
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts');
-    const policy = "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src blob: data:";
+    const policy = "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src blob: data:; worker-src blob:";
     const wasm = await (await fetch('/third_party/wasm-gerber-renderer/core/wasm/wasm_gerber_processor_bg.wasm')).arrayBuffer();
     window.tell = (message) => frame.contentWindow.postMessage({ boardview: 1, ...message }, '*');
     addEventListener('message', (event) => {

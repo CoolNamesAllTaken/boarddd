@@ -164,7 +164,8 @@ export function prepareModel(model, components = [], opts = {}) {
   (function visit(node) {
     if (!hasMesh(node)) return;
     if (node !== inner && refFromName(node.name, refs)) { candidates.push(take(node)); return; }
-    const leaf = isLeafish(node);
+    // a group whose own meshes carry designators is an assembly of parts, not one body in several pieces
+    const leaf = isLeafish(node) && !node.children.some((c) => refFromName(c.name, refs));
     const named = leaf ? boardKindFromName(namesOf(node, meshName)) : null;
     if (named) { parts[named].push(take(node)); return; }
     const box = worldBox(node);
