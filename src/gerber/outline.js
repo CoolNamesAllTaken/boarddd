@@ -263,6 +263,8 @@ function holds(contour, [x, y], slack = 0) {
   return false;
 }
 
+/** A pad or hole may sit on the board's edge (castellated holes, edge pads): this far past it, mm. */
+const EDGE_SLACK_MM = 0.5;
 /** A drawing sheet is at least this many times the board's area; a panel's frame around its board is not. */
 const SHEET_TIMES = 3;
 /** The board's pads and holes spread over at least this share of its width and height; those of a hole's own circle over none. */
