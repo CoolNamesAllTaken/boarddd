@@ -404,10 +404,10 @@ test('in a closed frame: no network, no origin, the board handed in as bytes', a
   await expect.poll(() => count('free')).toBeGreaterThan(0);
   const forget = () => page.evaluate(() => { window.said = window.said.filter((x) => x.type !== 'free'); });
   await forget();
-  await frame.locator('.bdv-stage, canvas').first().click({ button: 'right' }); // no click event comes of it
+  await frame.locator('.bdv-board').click({ button: 'right' }); // no click event comes of it
   await expect.poll(() => count('free')).toBeGreaterThan(0);
-  await forget();
   await page.waitForTimeout(1100);
+  await forget();
   const hands = await count('hand');
   await frame.locator('.bdv-find input').click();
   await page.keyboard.type('u2');
