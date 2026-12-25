@@ -94,12 +94,11 @@ export function createPanel(host, model, act, { links = null } = {}) {
     if (chosen.part) list.querySelector(`[data-ref="${CSS.escape(chosen.part.ref)}"]`)?.setAttribute('aria-current', 'true');
     if (at && scroll) bring(at);
   }
-  /** Scrolls the list alone (not the page) to a row; again as the rows on the way get their real height. */
-  function bring(row, tries = 3) {
+  /** Scrolls the list alone (not the page) to a row. */
+  function bring(row) {
     const [box, seen] = [row.getBoundingClientRect(), list.getBoundingClientRect()];
     if (!seen.height || (box.top >= seen.top && box.bottom <= seen.bottom)) return;
     list.scrollTop += box.top - seen.top - seen.height / 3;
-    if (tries) requestAnimationFrame(() => { if (row.isConnected) bring(row, tries - 1); });
   }
 
   // --- the card

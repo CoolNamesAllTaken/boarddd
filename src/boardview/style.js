@@ -72,12 +72,11 @@ export const BOARD_VIEW_CSS = `
 .bdv-tabs button[aria-pressed=true] { background: var(--bdv-on); border-color: var(--bdv-on); color: #fff; }
 .bdv-list { flex: 1 1 0; min-height: 90px; overflow: auto; border: 1px solid var(--bdv-line); border-radius: 10px; background: var(--bdv-card); overscroll-behavior: contain; }
 .bdv-list h3 { margin: 0; padding: 8px 12px 2px; font-size: 12px; color: var(--bdv-muted); }
-.bdv-row { border-bottom: 1px solid var(--bdv-line); padding: 6px 10px; content-visibility: auto; contain-intrinsic-size: auto 52px; }
+.bdv-row { border-bottom: 1px solid var(--bdv-line); padding: 6px 10px; }
 .bdv-row[data-on] { box-shadow: inset 3px 0 0 var(--bdv-accent); background: var(--bdv-hover); }
 .bdv-row > button { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 8px; width: 100%; min-height: 26px; border: 0; padding: 0; background: none; text-align: left; align-items: baseline; }
 .bdv-row > button b { text-align: right; font-variant-numeric: tabular-nums; }
 .bdv-row small { color: var(--bdv-muted); font-size: 12px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bdv-row.is-net { contain-intrinsic-size: auto 39px; }
 .bdv-row.is-net > button { grid-template-columns: minmax(0, 1fr) auto; }
 .bdv-refs { display: flex; flex-wrap: wrap; gap: 0 2px; margin-left: 30px; }
 .bdv-refs button { min-width: 24px; min-height: 24px; padding: 1px 5px; border: 0; border-radius: 6px; background: none; color: var(--bdv-muted); font-size: 13px; }
