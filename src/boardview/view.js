@@ -140,6 +140,7 @@ export function createBoardView(host, options = {}) {
   // --- the 3D half, made when it is first asked for
   let solid = null; // the promise of it
   let solidNow = null;
+  let blocksKnown = false; // the 3D has been up once: which parts have no model
   let drawing = Promise.resolve();
   const same = () => (S.part ? model.same(S.part.ref) : []);
   function openSolid() {
@@ -165,7 +166,9 @@ export function createBoardView(host, options = {}) {
   }
   function paintSolid() {
     working({ solid: jobs.solid + 1 });
-    drawing = openSolid().then((made) => made?.show({ side: S.side, look: S.look, layers: shownLayers(), show: { ...S.show }, part: S.part, pad: S.pad, net: S.net, same: same(), apart: S.apart }))
+    drawing = openSolid().then((made) => made?.show({ side: S.side, look: S.look, layers: shownLayers(), show: { ...S.show }, part: S.part, pad: S.pad, net: S.net, same: same(), apart: S.apart })).then(() => {
+      if (solidNow && !blocksKnown) { blocksKnown = true; if (S.part) panel.refresh(); } // the card may say now that a part has no model
+    })
       .catch(() => {}).finally(() => working({ solid: jobs.solid - 1 }));
   }
   // drawing that takes a moment is shown to be going on
@@ -289,7 +292,7 @@ export function createBoardView(host, options = {}) {
     hover: (part) => { S.hot = part; marks.redraw(); },
     follow: (link) => emit('follow', link),
     more: () => more({ list: 'nets' }),
-  }, { links, facts, later: netsLater });
+  }, { links, facts, later: netsLater, isBlock: (ref) => solidNow?.isBlock(ref) });
 
   /** Chooses { part, pad, net } (names; a pad brings its net) or null. Returns whether the board has it. */
   function select(what, { fromList = false, quiet = false } = {}) {

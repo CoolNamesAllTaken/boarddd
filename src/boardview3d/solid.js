@@ -95,7 +95,7 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
   const COVERS = 0.5;
   const coversBoard = (box) => (box.max.x - box.min.x) * (box.max.y - box.min.y) > COVERS * (b.maxX - b.minX) * (b.maxY - b.minY);
   const block = new THREE.BoxGeometry(1, 1, 1);
-  const blockMaterial = new THREE.MeshStandardMaterial({ color: '#40464d', roughness: 0.75 });
+  const blockMaterial = new THREE.MeshStandardMaterial({ color: '#a3a8ae', roughness: 1, metalness: 0 }); // a plain gray no real part has
   function addBlocks() {
     for (const p of model.parts) {
       if (bodies.has(p.ref) || !p.fitted || !p.ring || !(p.height_mm > 0)) continue;
@@ -410,6 +410,8 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
       viewer.requestRender();
     },
     setTheme(next) { viewer.setTheme(next); backdrop = null; if (state) arrange(); },
+    /** Whether a part stands there as a plain block, for want of a model. */
+    isBlock: (ref) => bodies.get(ref)?.[0].geometry === block,
     /** What was matched: { bodies, blocks, covers, method, unmatched } */
     report() {
       return { bodies: prepared?.comps.size ?? 0, blocks: [...bodies.values()].filter((m) => m[0].geometry === block).length, covers: [...covers], method: prepared?.report.method ?? 'none', unmatched: prepared?.report.unmatched ?? [] };

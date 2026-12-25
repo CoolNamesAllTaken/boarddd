@@ -109,6 +109,12 @@ test('no model: blocks of the height the list gives, nothing where there is none
   expect(r.z[0]).toBeCloseTo(1.6, 5);
   expect(r.z[1]).toBeCloseTo(2.1, 5);
   expect([r.c1, r.r1]).toEqual([null, null]);
+  // and it says so, never looking like a part: on its card, not on that of a part without a block
+  await page.evaluate(() => view.select({ part: 'C2' }));
+  await expect(page.locator('.bdv-card')).toContainText('size only, not a model');
+  await page.evaluate(() => view.select({ part: 'R1' }));
+  await expect(page.locator('.bdv-card')).toContainText('R1');
+  await expect(page.locator('.bdv-card')).not.toContainText('not a model');
   // a lid over the board: only when asked for, or chosen
   await page.evaluate(async () => {
     const { minX, minY, maxX, maxY } = data.bounds;

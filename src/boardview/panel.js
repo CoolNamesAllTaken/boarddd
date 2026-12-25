@@ -19,9 +19,10 @@ const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /**
  * The panel in `host`. `act`: { select({ part, pad, net }), zoom(), clear(), hover(part), follow(link) }; `links(item)`: what
  * `later`: the nets can still be handed in; the list says so and a press on its tab asks (`act.more()`).
+ * `isBlock(ref)`: whether the 3D shows a part as a plain block; its card says so.
  * a page adds to a card, [{ label, title, href }]; `facts(item)`: lines it adds to one, [{ label, text, title }].
  */
-export function createPanel(host, model, act, { links = null, facts = null, later = false } = {}) {
+export function createPanel(host, model, act, { links = null, facts = null, later = false, isBlock = null } = {}) {
   let tab = 'parts';
   let query = '';
   let chosen = { part: null, pad: null, net: null };
@@ -141,6 +142,7 @@ export function createPanel(host, model, act, { links = null, facts = null, late
       ['Pin 1', p.polar !== false ? model.pin1Corner(p.ref, { flip: mirrored }) || (p.pin1 ? 'in the middle' : 'not known') : ''],
       ['Height', p.height_mm == null ? '' : `${+p.height_mm.toFixed(2)} mm`],
       ['Fitted', p.fitted ? '' : 'No'],
+      ['3D', isBlock?.(p.ref) ? 'size only, not a model' : ''],
     ].filter(([, v]) => v);
     const net = chosen.net;
     return [
