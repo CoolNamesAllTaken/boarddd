@@ -449,3 +449,70 @@ test('in a closed frame: no network, no origin, the board handed in as bytes', a
   await expect.poll(() => last('error')).toMatchObject({ message: expect.stringContaining('ZIP') });
   expect(errors).toEqual([]);
 });
+
+/** `above` for a page: one part, a red square of 2 mm about `at`, only on its side; asked jobs are kept in window.jobs. */
+const oneAbove = `(at, on) => { window.jobs = []; return async (job) => { window.jobs.push(job); if (!window.there) return null;
+  const c = document.createElement('canvas'); c.width = job.width; c.height = job.height; if (job.side !== on) return c;
+  const g = c.getContext('2d'), s = job.width / (job.rect.maxX - job.rect.minX); g.fillStyle = '#ff0000'; g.fillRect((at[0] - 1 - job.rect.minX) * s, (job.rect.maxY - at[1] - 1) * s, 2 * s, 2 * s); return c; }; }`;
+
+test('the parts over the real board: drawn by the page, at every zoom, on their side, on and off', async ({ page }) => {
+  const errors = await open(page);
+  await expect(page.locator('.bdv-bar').getByRole('button', { name: 'Parts on the board' })).toHaveCount(0); // nobody draws them: no switch
+  const at = await page.evaluate(() => { const b = data.bounds; return [b.minX + (b.maxX - b.minX) * 0.3, b.minY + (b.maxY - b.minY) * 0.6]; });
+  await page.evaluate(`window.there = false; open_({ above: (${oneAbove})(${JSON.stringify(at)}, 'bottom') })`);
+  const red = async () => { const [r, g, b] = await color(page, ...at); return r > 230 && g < 40 && b < 40; };
+  const parts = page.locator('.bdv-bar').getByRole('button', { name: 'Parts on the board' });
+  await expect(parts).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.bdv-board').focus();
+  await page.keyboard.press('b');
+  expect(await red()).toBe(false); // nothing yet: the board alone, and no fault
+  await page.evaluate(() => { window.there = true; view.again(); });
+  expect(await red()).toBe(true);
+  await page.keyboard.press('t');
+  expect(await red()).toBe(false);
+  await page.keyboard.press('b');
+  const before = await page.evaluate(() => jobs.at(-1));
+  await page.keyboard.press('+');
+  await page.keyboard.press('+');
+  expect(await red()).toBe(true);
+  const after = await page.evaluate(() => jobs.at(-1));
+  const fine = (job) => job.width / (job.rect.maxX - job.rect.minX);
+  expect(fine(after)).toBeGreaterThan(fine(before) * 1.2);
+  await parts.click();
+  expect(await red()).toBe(false);
+  await page.locator('.bdv-board').focus();
+  expect(await page.evaluate(() => view.link())).toMatchObject({ off: 'parts' });
+  await page.keyboard.press('x');
+  await expect(parts).toBeDisabled();
+  await page.keyboard.press('x');
+  await parts.click();
+  expect(await red()).toBe(true);
+  // one who can't draw them costs the board nothing
+  await page.evaluate(() => open_({ above: async () => { throw new Error('no graphics card'); } }));
+  await expect(page.locator('.bdv-tag')).toContainText('The parts can’t be shown here');
+  await expect(page.locator('.bdv-bar').getByRole('button', { name: 'The real board' })).toHaveAttribute('aria-pressed', 'true');
+  expect(errors).toEqual([]);
+});
+
+test('in a closed frame the page around it draws the parts', async ({ page }) => {
+  await page.goto('/test/browser/pages/boardview-frame.html');
+  await page.waitForFunction(() => window.ready);
+  const html = await boardviewFrame({ html: true });
+  await page.route('**/board.zip', (route) => route.fulfill({ body: Buffer.from(boardZip()) }));
+  await page.evaluate(async (h) => window.start(h, await (await fetch('/board.zip')).arrayBuffer(), { above: true }), html);
+  await page.waitForFunction(() => window.said.some((s) => s.type === 'above'), null, { timeout: 60_000 });
+  const job = await page.evaluate(() => window.said.find((s) => s.type === 'above'));
+  expect(job).toMatchObject({ side: 'top', id: 1 });
+  expect(job.width).toBeGreaterThan(100);
+  const answer = (id, colored) => page.evaluate(async ([to, on, w, h]) => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); if (on) { g.fillStyle = '#ff0000'; g.fillRect(0, 0, w, h); }
+    window.tell({ type: 'above', id: to, picture: on ? await createImageBitmap(c) : null });
+  }, [id, colored, job.width, job.height]);
+  await answer(1, false);
+  await page.waitForFunction(() => window.said.some((s) => s.type === 'opened'), null, { timeout: 60_000 });
+  await page.evaluate(() => window.tell({ type: 'above', again: true }));
+  await page.waitForFunction(() => window.said.filter((s) => s.type === 'above').length === 2);
+  await answer(2, true);
+  const frame = page.frameLocator('iframe');
+  await expect.poll(() => frame.locator('.bdv-board').evaluate((board) => [...board.querySelectorAll('canvas')].some((c) => { const [r, g, b, a] = c.getContext('2d')?.getImageData(c.width / 2, c.height / 2, 1, 1).data ?? []; return a > 0 && r > 230 && g < 40 && b < 40; })), { timeout: 20_000 }).toBe(true);
+});
