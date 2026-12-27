@@ -497,6 +497,21 @@ test('the parts over the real board: drawn by the page, at every zoom, on their 
   expect(errors).toEqual([]);
 });
 
+test('a sharper picture of the parts takes the place of the coarse one: no blur is left round a part', async ({ page }) => {
+  await open(page);
+  const at = await page.evaluate(() => { const b = data.bounds; return [b.minX + (b.maxX - b.minX) * 0.313, b.minY + (b.maxY - b.minY) * 0.607]; });
+  await page.evaluate(`window.there = true; open_({ above: (${oneAbove})(${JSON.stringify(at)}, 'top') })`);
+  await page.evaluate(([cx, cy]) => view.stage.setView({ cx: cx + 1, cy, s: 160 }), at); // the part's right edge, closely
+  await expect.poll(() => page.evaluate(() => Math.max(...jobs.map((job) => job.width / (job.rect.maxX - job.rect.minX))))).toBeGreaterThan(150);
+  const beside = (mm) => color(page, at[0] + 1 + mm, at[1]);
+  await expect.poll(async () => (await beside(-0.02))[0], { timeout: 30_000 }).toBeGreaterThan(230);
+  const parts = page.locator('.bdv-bar').getByRole('button', { name: 'Parts on the board' });
+  const seen = async () => { const out = []; for (const mm of [0.02, 0.03, 0.05]) out.push((await beside(mm)).slice(0, 3)); return out; };
+  const withParts = await seen();
+  await parts.click();
+  expect(withParts).toEqual(await seen());
+});
+
 test('the board never waits for its parts', async ({ page }) => {
   await open(page);
   await page.evaluate(() => { window.jobs = []; return open_({ above: (job) => new Promise((resolve) => { window.jobs.push({ job, resolve }); }) }); }); // it resolves: the board is there
@@ -512,6 +527,9 @@ test('the board never waits for its parts', async ({ page }) => {
   expect(await page.evaluate(() => jobs[1].job.side)).toBe('top');
   await page.evaluate(() => { view.again(); jobs[1].resolve(window.one); });
   await expect.poll(() => page.evaluate(() => shut)).toBe(2); // the one it had, and the one that was asked for before
+  // a question that hangs doesn't hold up the next one
+  const before = await page.evaluate(() => { const n = jobs.length; view.again(); return n; });
+  await page.waitForFunction((n) => jobs.length > n, before);
   await page.evaluate(() => view.destroy());
 });
 

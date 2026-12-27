@@ -161,7 +161,7 @@ and `worker-src blob:` for a Draco-compressed model. Messages, all `{ boardview:
 | `more` | `want: 'nets'`, `link`: see below |
 | `hand` | somebody pressed something in the frame; at most once a second, never for a key |
 | `free` | after that press (a right click too) nothing in the frame waits for typing: the page may take the focus back; may come more than once for one press |
-| `above` | with `above: true` in `open`: `id`, `side`, `rect`, `width`, `height`: draw the parts there and answer. Without an answer in 20 s there are none |
+| `above` | with `above: true` in `open`: `id`, `side`, `rect`, `width`, `height`: draw the parts there and answer. Without an answer in 20 s there are none, and it is said |
 | `error` | `message` |
 
 **Nets without names.** Gerbers without X2 attributes name no nets; `boarddd.connectivity` traces them from the copper as N1, N2 …

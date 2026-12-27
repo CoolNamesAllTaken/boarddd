@@ -121,7 +121,7 @@ export function createBoardView(host, options = {}) {
   const areas = new Map();
   let aboveTurn = 0; // what was asked before again() counts no more
   let partsOff = false; // nothing yet, or they failed: not asked again before again()
-  let asking = false;
+  let asking = -1; // the turn that is being asked in: a question that hangs doesn't hold up the next one
   const fineness = ({ rect, width }) => width / (rect.maxX - rect.minX);
   const holds = (one, { rect }) => one.rect.minX <= rect.minX + 1e-6 && one.rect.maxX >= rect.maxX - 1e-6 && one.rect.minY <= rect.minY + 1e-6 && one.rect.maxY >= rect.maxY - 1e-6;
   const letPictures = (list) => { for (const one of list.splice(0)) one.picture.close?.(); };
@@ -131,7 +131,11 @@ export function createBoardView(host, options = {}) {
     return once(`a${from}`, () => draw((g, job) => {
       const px = fineness(job);
       g.setTransform(1, 0, 0, 1, 0, 0);
-      for (const { rect, picture } of pictures[from]) g.drawImage(picture, (rect.minX - job.rect.minX) * px, (job.rect.maxY - rect.maxY) * px, (rect.maxX - rect.minX) * px, (rect.maxY - rect.minY) * px);
+      for (const { rect, picture } of pictures[from]) {
+        const at = [(rect.minX - job.rect.minX) * px, (job.rect.maxY - rect.maxY) * px, (rect.maxX - rect.minX) * px, (rect.maxY - rect.minY) * px];
+        g.clearRect(...at); // they are clear where no part is: a coarser one below would stay to be seen as a blur round every part
+        g.drawImage(picture, ...at);
+      }
       if (partsOff || pictures[from].some((one) => holds(one, job) && fineness(one) > px * 0.98)) return;
       const key = [from, ...Object.values(job.rect), job.width].join();
       areas.delete(key);
@@ -141,12 +145,12 @@ export function createBoardView(host, options = {}) {
     }, area));
   }
   async function askAbove() {
-    if (asking) return;
-    asking = true;
-    while (areas.size && !partsOff && !destroyed) {
+    if (asking === aboveTurn) return;
+    const mine = aboveTurn;
+    asking = mine;
+    while (areas.size && !partsOff && !destroyed && mine === aboveTurn) {
       const [key, job] = [...areas].at(-1);
       areas.delete(key);
-      const mine = aboveTurn;
       let picture = null;
       try { picture = await above({ ...job }); } catch { if (mine === aboveTurn) { partsOff = true; note('The parts can’t be shown here'); } continue; }
       if (destroyed || mine !== aboveTurn) { picture?.close?.(); continue; }
@@ -157,7 +161,7 @@ export function createBoardView(host, options = {}) {
       while (list.length > 3) list.splice(1, 1)[0].picture.close?.();
       redrawAbove();
     }
-    asking = false;
+    if (asking === mine) asking = -1;
   }
   function redrawAbove() {
     for (const key of kept.keys()) if (key[0] === 'a') kept.delete(key);
@@ -166,6 +170,7 @@ export function createBoardView(host, options = {}) {
   function askAgain() {
     aboveTurn += 1;
     partsOff = false;
+    areas.clear();
     letPictures(pictures.top);
     letPictures(pictures.bottom);
     redrawAbove();

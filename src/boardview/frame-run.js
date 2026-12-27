@@ -39,10 +39,10 @@ export function runFrame({ solid = null, draco = null } = {}) {
       data, theme, list, solid, models, later: Array.isArray(later) ? later : [],
       state: link ? parseBoardState(link) : null,
       rendererOptions: { wasmModule: glue, wasmInitInput: { module_or_path: wasm } },
-      above: above ? (job) => new Promise((resolve) => {
+      above: above ? (job) => new Promise((resolve, reject) => {
         number += 1;
         const id = number;
-        const late = setTimeout(() => { asked.delete(id); resolve(null); }, 20_000);
+        const late = setTimeout(() => { asked.delete(id); reject(new Error('no answer')); }, 20_000);
         asked.set(id, (picture) => { clearTimeout(late); asked.delete(id); resolve(picture); });
         say('above', { id, ...job });
       }) : null,
