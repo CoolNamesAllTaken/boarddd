@@ -555,3 +555,59 @@ test('in a closed frame the page around it draws the parts', async ({ page }) =>
   const frame = page.frameLocator('iframe');
   await expect.poll(() => frame.locator('.bdv-board').evaluate((board) => [...board.querySelectorAll('canvas')].some((c) => { const [r, g, b, a] = c.getContext('2d')?.getImageData(c.width / 2, c.height / 2, 1, 1).data ?? []; return a > 0 && r > 230 && g < 40 && b < 40; })), { timeout: 20_000 }).toBe(true);
 });
+
+test('the solder paste comes by itself when the parts go, and by its switch', async ({ page }) => {
+  const errors = await open(page);
+  await expect(page.locator('.bdv-bar').getByRole('button', { name: 'Solder paste' })).toHaveCount(0); // without a page that draws the parts: in the list of layers, as ever
+  const pad = await page.evaluate(() => { const p = view.model.pad('U2', '1'); return p.at; });
+  await page.evaluate(`window.there = true; open_({ above: (${oneAbove})([-500, -500], 'top') })`);
+  const [parts, paste] = [page.locator('.bdv-bar').getByRole('button', { name: 'Parts on the board' }), page.locator('.bdv-bar').getByRole('button', { name: 'Solder paste' })];
+  const gray = async () => { const [r, g, b] = await color(page, ...pad); return Math.max(r, g, b) - Math.min(r, g, b) < 30; }; // else the gold of the pad
+  const link = () => page.evaluate(() => { const { off, with: more } = view.link(); return [off ?? '', more ?? '']; });
+  expect([await gray(), await paste.getAttribute('aria-pressed')]).toEqual([false, 'false']);
+  await parts.click();
+  await expect.poll(gray).toBe(true);
+  expect([await paste.getAttribute('aria-pressed'), await link()]).toEqual(['true', ['parts', '']]); // nobody chose the paste: the link doesn't say so
+  await paste.click();
+  await expect.poll(gray).toBe(false);
+  expect(await link()).toEqual(['paste,parts', '']);
+  await paste.click(); // as it is by itself: no choice any more
+  expect(await link()).toEqual(['parts', '']);
+  await parts.click();
+  await paste.click();
+  await expect.poll(gray).toBe(true);
+  expect(await link()).toEqual(['', 'paste']);
+  const state = await page.evaluate(() => JSON.stringify(boardview.parseBoardState({ off: 'parts,paste' }).show));
+  expect(JSON.parse(state)).toMatchObject({ parts: false, paste: false });
+  await page.locator('.bdv-board').focus();
+  await page.keyboard.press('x');
+  await expect(paste).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test('a side without a paste layer, or with nothing on it, says so', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => open_({ data: { ...data, faces: { top: { ...data.faces.top, layers: { ...data.faces.top.layers, paste: null } }, bottom: { ...data.faces.bottom, layers: { ...data.faces.bottom.layers, paste: '%FSLAX46Y46*%\n%MOMM*%\nM02*' } } } }, above: async () => null }));
+  const tag = page.locator('.bdv-tag');
+  await expect(tag).toBeHidden(); // with the parts on nobody looks for it
+  await page.locator('.bdv-bar').getByRole('button', { name: 'Parts on the board' }).click();
+  await expect(tag).toContainText('paste layer');
+  await page.locator('.bdv-bar').getByRole('button', { name: 'Bottom side' }).click();
+  await expect(tag).toContainText('The stencil has no opening on the bottom');
+  await page.locator('.bdv-bar').getByRole('button', { name: 'Solder paste' }).click();
+  await expect(tag).toBeHidden();
+});
+
+test('a paste file nobody can read leaves the board alone', async ({ page }) => {
+  await open(page);
+  const pad = await page.evaluate(() => view.model.pad('U2', '1').at);
+  await page.evaluate(() => open_({ data: { ...data, faces: { ...data.faces, top: { ...data.faces.top, layers: { ...data.faces.top.layers, paste: 'G04 D03*' } } } }, above: async () => null }));
+  await page.locator('.bdv-bar').getByRole('button', { name: 'Parts on the board' }).click();
+  await expect(page.locator('.bdv-tag')).toContainText('The solder paste file can’t be read', { timeout: 20_000 });
+  const real = page.locator('.bdv-bar').getByRole('button', { name: 'The real board' });
+  await expect(real).toHaveAttribute('aria-pressed', 'true');
+  const [r, , b] = await color(page, ...pad);
+  expect(r - b).toBeGreaterThan(60); // the gold of the pad
+  await page.locator('.bdv-bar').getByRole('button', { name: 'Bottom side' }).click(); // the other side has its own file
+  await expect(page.locator('.bdv-tag')).toContainText('No solder paste layer in the files');
+});

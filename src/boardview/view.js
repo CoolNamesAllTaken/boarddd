@@ -7,7 +7,7 @@ import { boardPalette } from '../gerber/palette.js';
 import { createStage, measureText, STAGE_CSS } from '../view2d/stage.js';
 import { createCopperPainter, xrayColor } from './copper.js';
 import { button, h, icon, netText } from './dom.js';
-import { faceContent, FACE_LAYERS } from './face.js';
+import { faceContent, facePicture, FACE_LAYERS } from './face.js';
 import { createMarks } from './marks.js';
 import { boardModel } from './model.js';
 import { createPanel, layerName } from './panel.js';
@@ -69,6 +69,15 @@ export function createBoardView(host, options = {}) {
   const netsLater = later.includes('nets') && !model.layers.length;
   let asked = 0; // when the nets were asked for
 
+  /** The paste lies under the parts: with a page that draws them it is there by itself while they are off, until somebody presses its switch. */
+  const unread = new Set(); // the sides whose paste file can't be read
+  const pasteByItself = () => Boolean(above) && S.look === 'real' && !S.show.parts;
+  const shown = (key) => (key === 'paste' ? S.show.paste ?? pasteByItself() : S.show[key]);
+  const press = (key) => {
+    const next = !shown(key);
+    set({ show: { [key]: key === 'paste' && next === pasteByItself() ? null : next } });
+  };
+
   // --- the page
   const tag = h('div', { class: 'bdv-tag', role: 'status', hidden: true });
   const board = h('div', { class: 'bdv-board', tabindex: 0, role: 'group', 'aria-label': `The board${data.name ? ` ${data.name}` : ''}. Arrows move it, + and − zoom, 0 shows all of it` });
@@ -93,13 +102,27 @@ export function createBoardView(host, options = {}) {
   const inView = () => (S.look === 'xray' ? shownLayers() : [model.outer[S.side]].filter(Boolean));
   function baseContent() {
     if (S.look === 'xray') return once(`x${S.side}${shownLayers()}`, () => painter.xray(shownLayers(), { side: S.side, rect: area }));
-    const on = FACE_LAYERS.filter((k) => S.show[k]);
-    return once(`f${S.side}${on}`, () => faceContent(renderer, data.faces[S.side], { show: on, palette: colors, rect: area }));
+    const on = FACE_LAYERS.filter(shown);
+    if (!on.includes('paste') || unread.has(S.side)) return once(`f${S.side}${on}`, () => faceContent(renderer, data.faces[S.side], { show: on.filter((k) => k !== 'paste'), palette: colors, rect: area }));
+    // the paste comes by itself: a file of it that can't be read must not take the board along
+    const { side: from } = S;
+    return once(`f${from}${on}`, () => draw(async (g, job) => {
+      const picture = (show) => facePicture(renderer, data.faces[from], { bounds: job.rect, show, palette: colors, width: job.width, height: job.height });
+      const canvas = await picture(on).catch(async () => {
+        letGo();
+        const without = await picture(on.filter((k) => k !== 'paste')); // it wasn't the paste: then this fails, too
+        unread.add(from);
+        say();
+        return without;
+      });
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.drawImage(canvas, 0, 0);
+    }, area));
   }
   function printContent() {
     if (S.look !== 'xray' || noFace) return nothing();
     const face = data.faces[S.side].layers;
-    const on = [['paste', [0.72, 0.76, 0.8], 0.8], ['silk', [1, 1, 1], 0.75]].filter(([k]) => S.show[k] && face[k]);
+    const on = [['paste', [0.72, 0.76, 0.8], 0.8], ['silk', [1, 1, 1], 0.75]].filter(([k]) => shown(k) && face[k]);
     if (!on.length) return nothing();
     return once(`p${S.side}${on.map((x) => x[0])}`, () => {
       const print = layerContent(on.map(([k, color, alpha]) => ({ source: face[k], color, alpha, name: k })), { rect: area });
@@ -231,7 +254,7 @@ export function createBoardView(host, options = {}) {
   }
   function paintSolid() {
     working({ solid: jobs.solid + 1 });
-    drawing = openSolid().then((made) => made?.show({ side: S.side, look: S.look, layers: shownLayers(), show: { ...S.show }, part: S.part, pad: S.pad, net: S.net, same: same(), apart: S.apart })).then(() => {
+    drawing = openSolid().then((made) => made?.show({ side: S.side, look: S.look, layers: shownLayers(), show: { ...S.show, paste: shown('paste') }, part: S.part, pad: S.pad, net: S.net, same: same(), apart: S.apart })).then(() => {
       if (solidNow && !blocksKnown) { blocksKnown = true; if (S.part) panel.refresh(); } // the card may say now that a part has no model
     })
       .catch(() => {}).finally(() => working({ solid: jobs.solid - 1 }));
@@ -267,7 +290,8 @@ export function createBoardView(host, options = {}) {
     bottom: button({ title: 'Bottom side, turned over ( B )', 'aria-label': 'Bottom side', on: { click: () => look('bottom') } }, 'Bottom'),
     real: button({ title: 'As the board comes back', 'aria-label': 'The real board', on: { click: () => set({ look: 'real' }) } }, 'Real'),
     xray: button({ title: 'Through all copper layers ( X )', 'aria-label': 'X-ray', on: { click: () => set({ look: 'xray' }) } }, 'X-ray'),
-    parts: button({ title: 'With its parts or without', 'aria-label': 'Parts on the board', on: { click: () => set({ show: { parts: !S.show.parts } }) } }, 'Parts'),
+    parts: button({ title: 'With its parts or without', 'aria-label': 'Parts on the board', on: { click: () => press('parts') } }, 'Parts'),
+    paste: button({ title: 'Solder paste: what the stencil lets through. By itself while the parts are off', 'aria-label': 'Solder paste', on: { click: () => press('paste') } }, 'Paste'),
     layers: button({ title: 'What is shown ( L )', 'aria-label': 'What is shown', 'aria-expanded': 'false', on: { click: () => popup(pop.hidden) } }, icon('layers')),
     measure: button({ title: 'Measure: two points ( M )', 'aria-label': 'Measure', on: { click: () => measuring(stage.tool !== 'measure') } }, icon('measure')),
     fit: button({ title: 'The whole board ( 0 )', 'aria-label': 'The whole board', on: { click: fit } }, icon('fit')),
@@ -277,7 +301,7 @@ export function createBoardView(host, options = {}) {
   const pop = h('div', { class: 'bdv-pop', role: 'group', 'aria-label': 'Layers and marks', hidden: true });
   const busy = h('div', { class: 'bdv-busy', hidden: true });
   board.append(busy, tag, pop);
-  main.append(h('div', { class: 'bdv-bar' }, makeSolid ? set3('View', bar.flat, bar.solid) : null, set3('Side', bar.top, bar.bottom), set3('Look', bar.real, bar.xray), above ? set3('On it', bar.parts) : null, set3('Tools', bar.layers, bar.measure, bar.fit, bar.list)));
+  main.append(h('div', { class: 'bdv-bar' }, makeSolid ? set3('View', bar.flat, bar.solid) : null, set3('Side', bar.top, bar.bottom), set3('Look', bar.real, bar.xray), above ? set3('On it', bar.parts, bar.paste) : null, set3('Tools', bar.layers, bar.measure, bar.fit, bar.list)));
 
   function popup(open) {
     pop.hidden = !open;
@@ -300,7 +324,7 @@ export function createBoardView(host, options = {}) {
       return node;
     };
     const faceColors = { copper: '#d9a93e', holes: '#6b747d', mask: '#3d8b5a', silk: '#ffffff', paste: '#aab4bd', pin1: '#ff3ea5', names: '#ffffff', parts: '#8d96a0', cover: '#c3cad1' };
-    const plain = (key) => one(key, SWITCH_NAMES[key], S.show[key], faceColors[key], () => set({ show: { [key]: !S.show[key] } }), FACE_LAYERS.includes(key) && key !== 'holes' ? data.faces[S.side].missing[key] ?? '' : '');
+    const plain = (key) => one(key, SWITCH_NAMES[key], shown(key), faceColors[key], () => press(key), FACE_LAYERS.includes(key) && key !== 'holes' ? data.faces[S.side].missing[key] ?? '' : '');
     const focus = pop.contains(document.activeElement) ? document.activeElement.dataset.switch : null;
     const drawn = S.look === 'xray'
       ? [...model.layers.map((l) => one(l, layerName(model.layers, l), shownLayers().includes(l), xrayColor(model.layers, l), () => {
@@ -324,6 +348,13 @@ export function createBoardView(host, options = {}) {
   }
 
   // --- what is said over the board
+  const DRAWS = /D0?[13]\*/; // a flash or a stroke
+  const pasteWords = (from) => {
+    const { layers: files, missing } = data.faces[from];
+    if (unread.has(from)) return 'The solder paste file can’t be read';
+    if (!files.paste) return missing?.paste || 'No solder paste layer in the files';
+    return DRAWS.test(files.paste) ? null : `The stencil has no opening on the ${from}`;
+  };
   let noted = null;
   let passing = false;
   /** Something about the drawing that passes: 4 seconds after the drawing is done, or a slow computer would never show it. */
@@ -345,6 +376,8 @@ export function createBoardView(host, options = {}) {
     else if (text == null && stage.tool === 'measure') text = m ? measureText(m) : 'Press two points';
     else if (text == null && S.pad) text = [S.part.ref, S.pad.number && ` pad ${S.pad.number}`, S.net && ' · ', ...(S.net ? netText(S.net) : [])].filter(Boolean);
     else if (text == null && S.net) text = netText(S.net);
+    // a side without its paste would look like one on which nothing is printed
+    else if (text == null && above && S.look === 'real' && S.dim === '2d' && shown('paste')) text = pasteWords(S.side);
     tag.hidden = !text?.length;
     tag.classList.toggle('is-problem', Boolean(problem || broken));
     tag.replaceChildren(...(Array.isArray(text) ? text : text ? [text] : []));
@@ -490,6 +523,8 @@ export function createBoardView(host, options = {}) {
     pressed(bar.real, S.look === 'real');
     pressed(bar.xray, S.look === 'xray');
     pressed(bar.parts, S.show.parts);
+    pressed(bar.paste, shown('paste'));
+    bar.paste.disabled = S.dim === '2d' && S.look === 'xray';
     bar.parts.disabled = S.dim === '2d' && S.look === 'xray';
     bar.real.disabled = !painted;
     bar.real.title = noFace || 'As the board comes back';
@@ -509,7 +544,7 @@ export function createBoardView(host, options = {}) {
     if (dim === '2d' && S.dim === '3d' && !to && S.part && !S.pad) S.side = S.part.side; // back to the side the part is on
     if (dim) S.dim = dim === '3d' && makeSolid ? '3d' : '2d';
     if (Number.isFinite(apart)) S.apart = Math.min(1, Math.max(0, apart));
-    if (show) for (const key of Object.keys(SWITCHES)) if (typeof show[key] === 'boolean') S.show[key] = show[key];
+    if (show) for (const key of Object.keys(SWITCHES)) if (typeof show[key] === 'boolean' || (key === 'paste' && show[key] === null)) S.show[key] = show[key];
     refresh();
   }
   const getState = () => ({ part: S.part?.ref ?? null, pad: S.pad ? String(S.pad.number) : null, net: S.part ? null : S.net, side: S.side, look: S.look, layers: S.layers && [...S.layers], show: { ...S.show }, region: stage.getRegion(), dim: S.dim, apart: S.apart });
