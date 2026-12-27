@@ -160,7 +160,8 @@ export type BoardViewState = {
   look?: 'real' | 'xray';
   /** X-ray: the copper layers on show; null: every one. */
   layers?: string[] | null;
-  show?: Partial<Record<SwitchName, boolean>>;
+  /** `paste: null`: by itself (while the parts are off, where the page draws them). */
+  show?: Partial<Record<Exclude<SwitchName, 'paste'>, boolean> & { paste: boolean | null }>;
   region?: Region | null;
   /** The list beside the board; null: the parts, or what is chosen. */
   list?: 'nets' | null;
@@ -171,7 +172,7 @@ export type BoardViewState = {
 export type LinkKey = 'part' | 'pad' | 'net' | 'side' | 'look' | 'on' | 'off' | 'with' | 'z' | 'list' | 'dim' | 'apart';
 export type BoardLink = Partial<Record<LinkKey, string>>;
 export declare const LINK_KEYS: readonly LinkKey[];
-export declare const SWITCHES: Readonly<Record<SwitchName, boolean>>;
+export declare const SWITCHES: Readonly<Record<Exclude<SwitchName, 'paste'>, boolean> & { paste: boolean | null }>;
 export declare function formatBoardState(state?: BoardViewState): BoardLink;
 export declare function parseBoardState(params: URLSearchParams | Record<string, string | undefined> | null | undefined): Required<BoardViewState>;
 

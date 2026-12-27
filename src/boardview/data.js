@@ -10,7 +10,7 @@ import { createZipBytesJobTree } from '../gerber/odb-zip.js';
 const SIDES = ['top', 'bottom'];
 const PAINTED = ['copper', 'mask', 'silk', 'paste'];
 const NET_NAMES = ['x2', 'mixed', 'geometry']; // boarddd.connectivity's words: all named by the files, some, none
-const MISSING = { copper: 'No copper in the files', mask: 'No soldermask in the files', silk: 'No silkscreen in the files', paste: 'No solder paste in the files' };
+const MISSING = { copper: 'No copper in the files', mask: 'No soldermask in the files', silk: 'No silkscreen in the files', paste: 'No solder paste layer in the files' };
 
 const point = (p) => (Array.isArray(p) && p.length >= 2 && p.every(Number.isFinite) ? [p[0], p[1]] : null);
 const text = (v) => (v == null ? '' : String(v));

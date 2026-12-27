@@ -24,7 +24,7 @@ view.select({ part: 'U1', pad: 33 });                      // or { net: 'GND' },
 | find a part (reference, value, number) or a net | the box over the list | `/`, `Enter` |
 | top, bottom (turned over) | Top, Bottom | `T` `B` |
 | the real board, all copper layers | Real, X-ray | `X` |
-| the real board with its parts or without, when the page draws them (`above`) | Parts | |
+| the real board with its parts or without, and with its solder paste, when the page draws the parts (`above`) | Parts, Paste | |
 | layers, pin 1 marks, names on or off | ▤ | `L` |
 | measure between two points | ruler | `M` |
 | move, zoom | drag, wheel, two fingers | arrows, `+` `-` |
@@ -91,6 +91,11 @@ ImageBitmap handed in is the viewer's: it closes it. After null, or a fault, not
 `rect` is the area in board mm, `width` × `height` the pixels wanted: it is asked at every zoom, so the parts are as sharp as the board. The
 picture is clear where no part is and lies as the faces do: the bottom as seen from the top, the viewer turns it over. It stands over
 the print and under the marks and nets. Without its parts the link has `off=parts`.
+
+Beside it is a switch **Paste**: what the stencil lets through, under the parts. It is there by itself while the parts are off, so that a bare board
+shows at once which pads get paste and which don't (test points, the panes between the windows of a thermal pad); once somebody presses the switch
+that counts: `with=paste` or `off=paste` in the link. A side whose files have no paste layer says so, and so does one whose stencil has no opening:
+a board without its paste would look like one on which nothing is printed.
 
 ## In 3D: `boarddd/boardview3d`
 
