@@ -36,7 +36,8 @@ const nothing = () => draw(() => {});
  *   models     for the 3D: { glb, dracoLoader? } or a function that returns it (called when the 3D is first opened)
  *   above      the parts as they lie on a side, for the real board: async ({ side, rect, width, height }) => a canvas or ImageBitmap of
  *              `rect` (board mm) at this size, clear where there is none, seen as the faces are (the bottom as from the top);
- *              or null, nothing yet: `again()` when there is. With it the bar has a switch for the parts
+ *              or null, nothing yet: `again()` when there is. The board never waits for it. An ImageBitmap is the viewer's then: it
+ *              closes it. With `above` the bar has a switch for the parts
  *   injectCss  false under a policy without inline styles: ship BOARD_VIEW_CSS and STAGE_CSS yourself
  * Events (`on(name, fn)` returns the way to stop): 'change' { state, link }, 'select' { part, pad, net }, 'follow' { item, ... },
  * 'more' { want, link } (see `later`), 'error' { error }.
@@ -114,17 +115,60 @@ export function createBoardView(host, options = {}) {
     const near = inView();
     return once(`n${near}|${S.net}`, () => painter.lit([S.net], { near, rect: area }));
   }
-  /** The parts over the real board, drawn by the page at every zoom. A fault of theirs is no fault of the board. */
+  // the parts over the real board: the page draws them, beside the board and never in its way. What is there is laid down at once, stretched while a
+  // sharper one is on its way; `areas`: the areas still to be asked for, one after another, the newest first
+  const pictures = { top: [], bottom: [] };
+  const areas = new Map();
+  let aboveTurn = 0; // what was asked before again() counts no more
+  let partsOff = false; // nothing yet, or they failed: not asked again before again()
+  let asking = false;
+  const fineness = ({ rect, width }) => width / (rect.maxX - rect.minX);
+  const holds = (one, { rect }) => one.rect.minX <= rect.minX + 1e-6 && one.rect.maxX >= rect.maxX - 1e-6 && one.rect.minY <= rect.minY + 1e-6 && one.rect.maxY >= rect.maxY - 1e-6;
+  const letPictures = (list) => { for (const one of list.splice(0)) one.picture.close?.(); };
   function aboveContent() {
     if (!above || S.look !== 'real' || noFace || !S.show.parts) return null;
-    const { side: from } = S;
-    return once(`a${from}`, () => draw(async (g, job) => {
-      let picture = null;
-      try { picture = await above({ side: from, rect: job.rect, width: job.width, height: job.height }); } catch { note('The parts can’t be shown here'); }
-      if (!picture) return;
+    const from = S.side;
+    return once(`a${from}`, () => draw((g, job) => {
+      const px = fineness(job);
       g.setTransform(1, 0, 0, 1, 0, 0);
-      g.drawImage(picture, 0, 0, job.width, job.height);
+      for (const { rect, picture } of pictures[from]) g.drawImage(picture, (rect.minX - job.rect.minX) * px, (job.rect.maxY - rect.maxY) * px, (rect.maxX - rect.minX) * px, (rect.maxY - rect.minY) * px);
+      if (partsOff || pictures[from].some((one) => holds(one, job) && fineness(one) > px * 0.98)) return;
+      const key = [from, ...Object.values(job.rect), job.width].join();
+      areas.delete(key);
+      areas.set(key, { side: from, rect: job.rect, width: job.width, height: job.height });
+      while (areas.size > 2) areas.delete(areas.keys().next().value); // the whole board and what is on the screen; older ones nobody sees any more
+      askAbove();
     }, area));
+  }
+  async function askAbove() {
+    if (asking) return;
+    asking = true;
+    while (areas.size && !partsOff && !destroyed) {
+      const [key, job] = [...areas].at(-1);
+      areas.delete(key);
+      const mine = aboveTurn;
+      let picture = null;
+      try { picture = await above({ ...job }); } catch { if (mine === aboveTurn) { partsOff = true; note('The parts can’t be shown here'); } continue; }
+      if (destroyed || mine !== aboveTurn) { picture?.close?.(); continue; }
+      if (!picture) { partsOff = true; continue; }
+      const list = pictures[job.side];
+      list.push({ rect: job.rect, width: job.width, picture });
+      list.sort((p, q) => fineness(p) - fineness(q)); // the sharpest is laid down last
+      while (list.length > 3) list.splice(1, 1)[0].picture.close?.();
+      redrawAbove();
+    }
+    asking = false;
+  }
+  function redrawAbove() {
+    for (const key of kept.keys()) if (key[0] === 'a') kept.delete(key);
+    if (S.dim === '2d') stage.setLayer(0, 3, { content: aboveContent() });
+  }
+  function askAgain() {
+    aboveTurn += 1;
+    partsOff = false;
+    letPictures(pictures.top);
+    letPictures(pictures.bottom);
+    redrawAbove();
   }
   // the bare shape in the mask's color, there at once: what is seen until a side is drawn
   const shape = draw((g) => {
@@ -511,7 +555,7 @@ export function createBoardView(host, options = {}) {
     /** Asks `links` and `facts` again for the card on show: what a page knows about a part has changed. */
     refresh: () => panel.refresh(),
     /** What `above` gives is another picture now, or the first. */
-    again: () => { for (const key of kept.keys()) if (key[0] === 'a') kept.delete(key); if (S.dim === '2d') paint(); },
+    again: askAgain,
     /** The state as a link's parameters: { part: 'U1', side: 'bottom', ... }. */
     link: linkNow,
     zoomTo, fit,
@@ -527,6 +571,8 @@ export function createBoardView(host, options = {}) {
     },
     destroy() {
       destroyed = true;
+      letPictures(pictures.top);
+      letPictures(pictures.bottom);
       clearTimeout(saying);
       clearTimeout(slow);
       clearTimeout(noted);

@@ -467,17 +467,16 @@ test('the parts over the real board: drawn by the page, at every zoom, on their 
   await page.keyboard.press('b');
   expect(await red()).toBe(false); // nothing yet: the board alone, and no fault
   await page.evaluate(() => { window.there = true; view.again(); });
-  expect(await red()).toBe(true);
+  await expect.poll(red).toBe(true);
   await page.keyboard.press('t');
   expect(await red()).toBe(false);
   await page.keyboard.press('b');
   const before = await page.evaluate(() => jobs.at(-1));
   await page.keyboard.press('+');
   await page.keyboard.press('+');
-  expect(await red()).toBe(true);
-  const after = await page.evaluate(() => jobs.at(-1));
+  await expect.poll(red).toBe(true);
   const fine = (job) => job.width / (job.rect.maxX - job.rect.minX);
-  expect(fine(after)).toBeGreaterThan(fine(before) * 1.2);
+  await expect.poll(async () => fine(await page.evaluate(() => jobs.at(-1)))).toBeGreaterThan(fine(before) * 1.2);
   await parts.click();
   expect(await red()).toBe(false);
   await page.locator('.bdv-board').focus();
@@ -486,12 +485,34 @@ test('the parts over the real board: drawn by the page, at every zoom, on their 
   await expect(parts).toBeDisabled();
   await page.keyboard.press('x');
   await parts.click();
-  expect(await red()).toBe(true);
-  // one who can't draw them costs the board nothing
-  await page.evaluate(() => open_({ above: async () => { throw new Error('no graphics card'); } }));
+  await expect.poll(red).toBe(true);
+  // one who can't draw them costs the board nothing, and isn't asked at every zoom
+  await page.evaluate(() => { window.tries = 0; return open_({ above: async () => { window.tries += 1; throw new Error('no graphics card'); } }); });
   await expect(page.locator('.bdv-tag')).toContainText('The parts can’t be shown here');
   await expect(page.locator('.bdv-bar').getByRole('button', { name: 'The real board' })).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.bdv-board').focus();
+  await page.keyboard.press('+');
+  await page.evaluate(() => view.ready());
+  expect(await page.evaluate(() => tries)).toBe(1);
   expect(errors).toEqual([]);
+});
+
+test('the board never waits for its parts', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { window.jobs = []; return open_({ above: (job) => new Promise((resolve) => { window.jobs.push({ job, resolve }); }) }); }); // it resolves: the board is there
+  await page.waitForFunction(() => jobs.length === 1);
+  await page.locator('.bdv-board').focus();
+  const at = await page.evaluate(() => { const b = data.bounds; return [(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2]; });
+  for (const key of ['b', '+', '+', 't', '+']) { await page.keyboard.press(key); await page.evaluate(() => view.ready()); }
+  expect((await color(page, ...at))[3]).toBe(255);
+  // one at a time is asked for, and of what was passed over meanwhile only what is still to be seen
+  expect(await page.evaluate(() => jobs.length)).toBe(1);
+  await page.evaluate(() => { window.shut = 0; const c = document.createElement('canvas'); c.width = c.height = 4; c.close = () => { window.shut += 1; }; window.one = c; jobs[0].resolve(c); });
+  await page.waitForFunction(() => jobs.length === 2);
+  expect(await page.evaluate(() => jobs[1].job.side)).toBe('top');
+  await page.evaluate(() => { view.again(); jobs[1].resolve(window.one); });
+  await expect.poll(() => page.evaluate(() => shut)).toBe(2); // the one it had, and the one that was asked for before
+  await page.evaluate(() => view.destroy());
 });
 
 test('in a closed frame the page around it draws the parts', async ({ page }) => {

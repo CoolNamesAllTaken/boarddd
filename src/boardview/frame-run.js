@@ -43,7 +43,7 @@ export function runFrame({ solid = null, draco = null } = {}) {
         number += 1;
         const id = number;
         const late = setTimeout(() => { asked.delete(id); resolve(null); }, 20_000);
-        asked.set(id, (picture) => { clearTimeout(late); asked.delete(id); resolve(picture); if (picture) setTimeout(() => picture.close?.()); });
+        asked.set(id, (picture) => { clearTimeout(late); asked.delete(id); resolve(picture); });
         say('above', { id, ...job });
       }) : null,
       links: links ? (item) => (item.part ? links.part : links.net) ?? [] : null,
@@ -65,7 +65,7 @@ export function runFrame({ solid = null, draco = null } = {}) {
     if (type === 'open') open(rest).catch((error) => say('error', { message: message(error) }));
     else if (type === 'show') view?.setState(parseBoardState(rest.link ?? {}));
     else if (type === 'theme') view?.setTheme(rest.theme);
-    else if (type === 'above') { if (rest.again) view?.again(); else asked.get(rest.id)?.(rest.picture ?? null); }
+    else if (type === 'above') { if (rest.again) view?.again(); else if (asked.has(rest.id)) asked.get(rest.id)(rest.picture ?? null); else rest.picture?.close?.(); }
   });
   // Somebody is there: for a page that signs out without a hand. A press alone counts, no key: a scanner types too.
   let hand = -Infinity;

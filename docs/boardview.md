@@ -85,6 +85,9 @@ const view = createBoardView(host, { data, above: async ({ side, rect, width, he
 view.again();                                                                                            // now there is, or more
 ```
 
+The board never waits for them: `ready()` is without the parts, and what was drawn last stands, stretched, until the sharper one is there. An
+ImageBitmap handed in is the viewer's: it closes it. After null, or a fault, nothing is asked before `again()`.
+
 `rect` is the area in board mm, `width` × `height` the pixels wanted: it is asked at every zoom, so the parts are as sharp as the board. The
 picture is clear where no part is and lies as the faces do: the bottom as seen from the top, the viewer turns it over. It stands over
 the print and under the marks and nets. Without its parts the link has `off=parts`.
