@@ -34,12 +34,16 @@ const nothing = () => draw(() => {});
  *   solid      the 3D half: boardview3d's createSolidView, or a function that loads it first:
  *              async (...a) => (await import('boarddd/boardview3d')).createSolidView(...a). Without it there is no 3D
  *   models     for the 3D: { glb, dracoLoader? } or a function that returns it (called when the 3D is first opened)
+ *   above      the parts as they lie on a side, for the real board: async ({ side, rect, width, height }) => a canvas or ImageBitmap of
+ *              `rect` (board mm) at this size, clear where there is none, seen as the faces are (the bottom as from the top);
+ *              or null, nothing yet: `again()` when there is. The board never waits for it. An ImageBitmap is the viewer's then: it
+ *              closes it. With `above` the bar has a switch for the parts
  *   injectCss  false under a policy without inline styles: ship BOARD_VIEW_CSS and STAGE_CSS yourself
  * Events (`on(name, fn)` returns the way to stop): 'change' { state, link }, 'select' { part, pad, net }, 'follow' { item, ... },
  * 'more' { want, link } (see `later`), 'error' { error }.
  */
 export function createBoardView(host, options = {}) {
-  const { data, palette = {}, rendererOptions = {}, links = null, facts = null, later = [], injectCss = true, theme = null, solid: makeSolid = null } = options;
+  const { data, palette = {}, rendererOptions = {}, links = null, facts = null, later = [], above = null, injectCss = true, theme = null, solid: makeSolid = null } = options;
   const models = options.models ?? data.models ?? null;
   if (!data?.bounds) throw new TypeError('createBoardView needs data: boardData() or readBoardZip()');
   const model = boardModel(data);
@@ -111,6 +115,66 @@ export function createBoardView(host, options = {}) {
     const near = inView();
     return once(`n${near}|${S.net}`, () => painter.lit([S.net], { near, rect: area }));
   }
+  // the parts over the real board: the page draws them, beside the board and never in its way. What is there is laid down at once, stretched while a
+  // sharper one is on its way; `areas`: the areas still to be asked for, one after another, the newest first
+  const pictures = { top: [], bottom: [] };
+  const areas = new Map();
+  let aboveTurn = 0; // what was asked before again() counts no more
+  let partsOff = false; // nothing yet, or they failed: not asked again before again()
+  let asking = -1; // the turn that is being asked in: a question that hangs doesn't hold up the next one
+  const fineness = ({ rect, width }) => width / (rect.maxX - rect.minX);
+  const holds = (one, { rect }) => one.rect.minX <= rect.minX + 1e-6 && one.rect.maxX >= rect.maxX - 1e-6 && one.rect.minY <= rect.minY + 1e-6 && one.rect.maxY >= rect.maxY - 1e-6;
+  const letPictures = (list) => { for (const one of list.splice(0)) one.picture.close?.(); };
+  function aboveContent() {
+    if (!above || S.look !== 'real' || noFace || !S.show.parts) return null;
+    const from = S.side;
+    return once(`a${from}`, () => draw((g, job) => {
+      const px = fineness(job);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      for (const { rect, picture } of pictures[from]) {
+        const at = [(rect.minX - job.rect.minX) * px, (job.rect.maxY - rect.maxY) * px, (rect.maxX - rect.minX) * px, (rect.maxY - rect.minY) * px];
+        g.clearRect(...at); // they are clear where no part is: a coarser one below would stay to be seen as a blur round every part
+        g.drawImage(picture, ...at);
+      }
+      if (partsOff || pictures[from].some((one) => holds(one, job) && fineness(one) > px * 0.98)) return;
+      const key = [from, ...Object.values(job.rect), job.width].join();
+      areas.delete(key);
+      areas.set(key, { side: from, rect: job.rect, width: job.width, height: job.height });
+      while (areas.size > 2) areas.delete(areas.keys().next().value); // the whole board and what is on the screen; older ones nobody sees any more
+      askAbove();
+    }, area));
+  }
+  async function askAbove() {
+    if (asking === aboveTurn) return;
+    const mine = aboveTurn;
+    asking = mine;
+    while (areas.size && !partsOff && !destroyed && mine === aboveTurn) {
+      const [key, job] = [...areas].at(-1);
+      areas.delete(key);
+      let picture = null;
+      try { picture = await above({ ...job }); } catch { if (mine === aboveTurn) { partsOff = true; note('The parts can’t be shown here'); } continue; }
+      if (destroyed || mine !== aboveTurn) { picture?.close?.(); continue; }
+      if (!picture) { partsOff = true; continue; }
+      const list = pictures[job.side];
+      list.push({ rect: job.rect, width: job.width, picture });
+      list.sort((p, q) => fineness(p) - fineness(q)); // the sharpest is laid down last
+      while (list.length > 3) list.splice(1, 1)[0].picture.close?.();
+      redrawAbove();
+    }
+    if (asking === mine) asking = -1;
+  }
+  function redrawAbove() {
+    for (const key of kept.keys()) if (key[0] === 'a') kept.delete(key);
+    if (S.dim === '2d') stage.setLayer(0, 3, { content: aboveContent() });
+  }
+  function askAgain() {
+    aboveTurn += 1;
+    partsOff = false;
+    areas.clear();
+    letPictures(pictures.top);
+    letPictures(pictures.bottom);
+    redrawAbove();
+  }
   // the bare shape in the mask's color, there at once: what is seen until a side is drawn
   const shape = draw((g) => {
     if (!data.outline) return;
@@ -119,7 +183,7 @@ export function createBoardView(host, options = {}) {
     for (const ring of [data.outline.board, ...data.outline.cutouts]) { ring.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); }
     g.fill('evenodd');
   }, area);
-  stage.setScene([{ layers: [{ content: shape }, { content: nothing() }, { content: nothing() }, { content: nothing() }] }]);
+  stage.setScene([{ layers: [{ content: shape }, { content: nothing() }, { content: nothing() }, { content: nothing() }, { content: nothing() }] }]);
   let drawnAs = '';
   function paint() {
     solidHost.hidden = S.dim !== '3d';
@@ -129,11 +193,12 @@ export function createBoardView(host, options = {}) {
     stage.setFlip(S.side === 'bottom');
     board.classList.toggle('is-xray', S.look === 'xray');
     // another side: never the old one's picture under the new one's marks, however long the drawing takes
-    if (drawnAs !== `${S.side}${S.look}`) for (const i of [1, 2, 3]) stage.setLayer(0, i, { content: null });
+    if (drawnAs !== `${S.side}${S.look}`) for (const i of [1, 2, 3, 4]) stage.setLayer(0, i, { content: null });
     drawnAs = `${S.side}${S.look}`;
     stage.setLayer(0, 1, { content: baseContent() });
     stage.setLayer(0, 2, { content: printContent() });
-    stage.setLayer(0, 3, { content: litContent() });
+    stage.setLayer(0, 3, { content: aboveContent() });
+    stage.setLayer(0, 4, { content: litContent() });
     marks.redraw();
   }
 
@@ -202,6 +267,7 @@ export function createBoardView(host, options = {}) {
     bottom: button({ title: 'Bottom side, turned over ( B )', 'aria-label': 'Bottom side', on: { click: () => look('bottom') } }, 'Bottom'),
     real: button({ title: 'As the board comes back', 'aria-label': 'The real board', on: { click: () => set({ look: 'real' }) } }, 'Real'),
     xray: button({ title: 'Through all copper layers ( X )', 'aria-label': 'X-ray', on: { click: () => set({ look: 'xray' }) } }, 'X-ray'),
+    parts: button({ title: 'With its parts or without', 'aria-label': 'Parts on the board', on: { click: () => set({ show: { parts: !S.show.parts } }) } }, 'Parts'),
     layers: button({ title: 'What is shown ( L )', 'aria-label': 'What is shown', 'aria-expanded': 'false', on: { click: () => popup(pop.hidden) } }, icon('layers')),
     measure: button({ title: 'Measure: two points ( M )', 'aria-label': 'Measure', on: { click: () => measuring(stage.tool !== 'measure') } }, icon('measure')),
     fit: button({ title: 'The whole board ( 0 )', 'aria-label': 'The whole board', on: { click: fit } }, icon('fit')),
@@ -211,7 +277,7 @@ export function createBoardView(host, options = {}) {
   const pop = h('div', { class: 'bdv-pop', role: 'group', 'aria-label': 'Layers and marks', hidden: true });
   const busy = h('div', { class: 'bdv-busy', hidden: true });
   board.append(busy, tag, pop);
-  main.append(h('div', { class: 'bdv-bar' }, makeSolid ? set3('View', bar.flat, bar.solid) : null, set3('Side', bar.top, bar.bottom), set3('Look', bar.real, bar.xray), set3('Tools', bar.layers, bar.measure, bar.fit, bar.list)));
+  main.append(h('div', { class: 'bdv-bar' }, makeSolid ? set3('View', bar.flat, bar.solid) : null, set3('Side', bar.top, bar.bottom), set3('Look', bar.real, bar.xray), above ? set3('On it', bar.parts) : null, set3('Tools', bar.layers, bar.measure, bar.fit, bar.list)));
 
   function popup(open) {
     pop.hidden = !open;
@@ -246,7 +312,7 @@ export function createBoardView(host, options = {}) {
     const slider = S.dim === '3d' && S.look === 'xray' ? h('label', { class: 'bdv-apart', title: 'Take the layers apart' }, 'Apart',
       h('input', { class: 'bdv-range', type: 'range', min: 0, max: 1, step: 0.02, 'aria-label': 'Layers apart', data: { switch: 'apart' }, on: { input: (e) => { S.apart = Number(e.target.value); paint(); changed(); } } })) : null;
     if (slider) slider.lastChild.value = String(S.apart);
-    pop.replaceChildren(...drawn, ...(slider ? [h('hr'), slider] : []), h('hr'), ...(S.dim === '3d' ? ['parts', ...(solidNow?.report().covers.length ? ['cover'] : []), 'pin1'] : ['pin1', 'names']).map(plain));
+    pop.replaceChildren(...drawn, ...(slider ? [h('hr'), slider] : []), h('hr'), ...(S.dim === '3d' ? ['parts', ...(solidNow?.report().covers.length ? ['cover'] : []), 'pin1'] : [...(above && S.look !== 'xray' ? ['parts'] : []), 'pin1', 'names']).map(plain));
     if (focus) [...pop.children].find((n) => n.dataset?.switch === focus)?.focus();
   }
   function listed(on) { body.classList.toggle('is-wide', !on); pressed(bar.list, on); }
@@ -423,6 +489,8 @@ export function createBoardView(host, options = {}) {
     pressed(bar.bottom, S.side === 'bottom');
     pressed(bar.real, S.look === 'real');
     pressed(bar.xray, S.look === 'xray');
+    pressed(bar.parts, S.show.parts);
+    bar.parts.disabled = S.dim === '2d' && S.look === 'xray';
     bar.real.disabled = !painted;
     bar.real.title = noFace || 'As the board comes back';
     bar.xray.disabled = !model.layers.length && !netsLater;
@@ -491,6 +559,8 @@ export function createBoardView(host, options = {}) {
     getState, setState,
     /** Asks `links` and `facts` again for the card on show: what a page knows about a part has changed. */
     refresh: () => panel.refresh(),
+    /** What `above` gives is another picture now, or the first. */
+    again: askAgain,
     /** The state as a link's parameters: { part: 'U1', side: 'bottom', ... }. */
     link: linkNow,
     zoomTo, fit,
@@ -506,6 +576,8 @@ export function createBoardView(host, options = {}) {
     },
     destroy() {
       destroyed = true;
+      letPictures(pictures.top);
+      letPictures(pictures.bottom);
       clearTimeout(saying);
       clearTimeout(slow);
       clearTimeout(noted);

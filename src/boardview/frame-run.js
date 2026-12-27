@@ -10,10 +10,12 @@ export function runFrame({ solid = null, draco = null } = {}) {
   let origin = '*';
   let view = null;
   let opening = 0;
+  const asked = new Map(); // what the page is to draw of the parts
+  let number = 0;
   const say = (type, more = {}) => outside.postMessage({ boardview: 1, type, ...more }, origin);
   const message = (error) => String(error?.message || error).slice(0, 500);
 
-  async function open({ wasm, board, glb = null, dracoDecoder = null, link = null, theme = null, list = true, links = null, later = [] }) {
+  async function open({ wasm, board, glb = null, dracoDecoder = null, link = null, theme = null, list = true, links = null, later = [], above = false }) {
     opening += 1;
     const mine = opening;
     const data = await readBoardZip(board);
@@ -37,6 +39,13 @@ export function runFrame({ solid = null, draco = null } = {}) {
       data, theme, list, solid, models, later: Array.isArray(later) ? later : [],
       state: link ? parseBoardState(link) : null,
       rendererOptions: { wasmModule: glue, wasmInitInput: { module_or_path: wasm } },
+      above: above ? (job) => new Promise((resolve, reject) => {
+        number += 1;
+        const id = number;
+        const late = setTimeout(() => { asked.delete(id); reject(new Error('no answer')); }, 20_000);
+        asked.set(id, (picture) => { clearTimeout(late); asked.delete(id); resolve(picture); });
+        say('above', { id, ...job });
+      }) : null,
       links: links ? (item) => (item.part ? links.part : links.net) ?? [] : null,
     });
     view = next;
@@ -56,6 +65,7 @@ export function runFrame({ solid = null, draco = null } = {}) {
     if (type === 'open') open(rest).catch((error) => say('error', { message: message(error) }));
     else if (type === 'show') view?.setState(parseBoardState(rest.link ?? {}));
     else if (type === 'theme') view?.setTheme(rest.theme);
+    else if (type === 'above') { if (rest.again) view?.again(); else if (asked.has(rest.id)) asked.get(rest.id)(rest.picture ?? null); else rest.picture?.close?.(); }
   });
   // Somebody is there: for a page that signs out without a hand. A press alone counts, no key: a scanner types too.
   let hand = -Infinity;

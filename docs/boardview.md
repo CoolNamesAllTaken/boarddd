@@ -24,6 +24,7 @@ view.select({ part: 'U1', pad: 33 });                      // or { net: 'GND' },
 | find a part (reference, value, number) or a net | the box over the list | `/`, `Enter` |
 | top, bottom (turned over) | Top, Bottom | `T` `B` |
 | the real board, all copper layers | Real, X-ray | `X` |
+| the real board with its parts or without, when the page draws them (`above`) | Parts | |
 | layers, pin 1 marks, names on or off | ▤ | `L` |
 | measure between two points | ruler | `M` |
 | move, zoom | drag, wheel, two fingers | arrows, `+` `-` |
@@ -74,6 +75,22 @@ cutouts }, holes: [{ x, y, d, plated, filled, x2?, y2? }], layers: { copper, mas
 `pxPerMm` (100), or exactly `width` × `height`. The bottom is drawn as seen from the top: whoever shows it turns it over.
 `faceContent(renderer, face, { show, palette })` is the same picture as content for a `boarddd/view2d` stage, drawn again
 at every zoom.
+
+## The parts on the real board
+
+The viewer has no pictures of parts. A page that has their models hands in `above`, and the bar gets a switch **Parts**:
+
+```js
+const view = createBoardView(host, { data, above: async ({ side, rect, width, height }) => canvas });   // or null: nothing yet
+view.again();                                                                                            // now there is, or more
+```
+
+The board never waits for them: `ready()` is without the parts, and what was drawn last stands, stretched, until the sharper one is there. An
+ImageBitmap handed in is the viewer's: it closes it. After null, or a fault, nothing is asked before `again()`.
+
+`rect` is the area in board mm, `width` × `height` the pixels wanted: it is asked at every zoom, so the parts are as sharp as the board. The
+picture is clear where no part is and lies as the faces do: the bottom as seen from the top, the viewer turns it over. It stands over
+the print and under the marks and nets. Without its parts the link has `off=parts`.
 
 ## In 3D: `boarddd/boardview3d`
 
@@ -132,6 +149,7 @@ and `worker-src blob:` for a Draco-compressed model. Messages, all `{ boardview:
 | `open` | `wasm`, `board` (ArrayBuffers: `wasm_gerber_processor_bg.wasm`, the zip); `link`, `theme`, `list`, `links: { part: [{ id, label }], net: [...] }`, `later: ['nets']`; with 3D `glb` (else the zip's `board.glb`) and `dracoDecoder: { js, wasm }` for a compressed one |
 | `show` | `link` |
 | `theme` | `light`, `dark` or null |
+| `above` | `id`, `picture` (an ImageBitmap, or null: nothing yet); or `again: true`: there is another picture now |
 
 | from the frame | |
 |---|---|
@@ -143,6 +161,7 @@ and `worker-src blob:` for a Draco-compressed model. Messages, all `{ boardview:
 | `more` | `want: 'nets'`, `link`: see below |
 | `hand` | somebody pressed something in the frame; at most once a second, never for a key |
 | `free` | after that press (a right click too) nothing in the frame waits for typing: the page may take the focus back; may come more than once for one press |
+| `above` | with `above: true` in `open`: `id`, `side`, `rect`, `width`, `height`: draw the parts there and answer. Without an answer in 20 s there are none, and it is said |
 | `error` | `message` |
 
 **Nets without names.** Gerbers without X2 attributes name no nets; `boarddd.connectivity` traces them from the copper as N1, N2 …

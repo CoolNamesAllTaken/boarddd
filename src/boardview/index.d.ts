@@ -197,6 +197,8 @@ export type BoardViewOptions = {
   facts?: ((item: CardItem) => CardFact[] | null | undefined) | null;
   /** What is not handed in yet but can be: raises 'more' when somebody wants it. */
   later?: 'nets'[];
+  /** The parts as they lie on a side, for the real board: a picture of `rect` (board mm), clear where there is none, seen as the faces are; null: nothing yet. */
+  above?: ((job: { side: 'top' | 'bottom'; rect: Bounds; width: number; height: number }) => Promise<CanvasImageSource | null> | CanvasImageSource | null) | null;
   injectCss?: boolean;
 };
 /** What boardview3d's createSolidView is handed, and what it gives back. */
@@ -250,6 +252,8 @@ export type BoardView = {
   setState(state?: BoardViewState): void;
   /** Asks `links` and `facts` again for the card on show. */
   refresh(): void;
+  /** What `above` gives is another picture now, or the first. */
+  again(): void;
   link(): BoardLink;
   zoomTo(): void;
   fit(): void;
