@@ -609,5 +609,5 @@ test('a paste file nobody can read leaves the board alone', async ({ page }) => 
   const [r, , b] = await color(page, ...pad);
   expect(r - b).toBeGreaterThan(60); // the gold of the pad
   await page.locator('.bdv-bar').getByRole('button', { name: 'Bottom side' }).click(); // the other side has its own file
-  await expect(page.locator('.bdv-tag')).toContainText('The stencil has no opening on the bottom');
+  await expect(page.locator('.bdv-tag')).toContainText('No solder paste layer in the files');
 });
