@@ -597,3 +597,17 @@ test('a side without a paste layer, or with nothing on it, says so', async ({ pa
   await page.locator('.bdv-bar').getByRole('button', { name: 'Solder paste' }).click();
   await expect(tag).toBeHidden();
 });
+
+test('a paste file nobody can read leaves the board alone', async ({ page }) => {
+  await open(page);
+  const pad = await page.evaluate(() => view.model.pad('U2', '1').at);
+  await page.evaluate(() => open_({ data: { ...data, faces: { ...data.faces, top: { ...data.faces.top, layers: { ...data.faces.top.layers, paste: 'G04 D03*' } } } }, above: async () => null }));
+  await page.locator('.bdv-bar').getByRole('button', { name: 'Parts on the board' }).click();
+  await expect(page.locator('.bdv-tag')).toContainText('The solder paste file can’t be read', { timeout: 20_000 });
+  const real = page.locator('.bdv-bar').getByRole('button', { name: 'The real board' });
+  await expect(real).toHaveAttribute('aria-pressed', 'true');
+  const [r, , b] = await color(page, ...pad);
+  expect(r - b).toBeGreaterThan(60); // the gold of the pad
+  await page.locator('.bdv-bar').getByRole('button', { name: 'Bottom side' }).click(); // the other side has its own file
+  await expect(page.locator('.bdv-tag')).toContainText('The stencil has no opening on the bottom');
+});

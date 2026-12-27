@@ -7,7 +7,7 @@ import { boardPalette } from '../gerber/palette.js';
 import { createStage, measureText, STAGE_CSS } from '../view2d/stage.js';
 import { createCopperPainter, xrayColor } from './copper.js';
 import { button, h, icon, netText } from './dom.js';
-import { faceContent, FACE_LAYERS } from './face.js';
+import { faceContent, facePicture, FACE_LAYERS } from './face.js';
 import { createMarks } from './marks.js';
 import { boardModel } from './model.js';
 import { createPanel, layerName } from './panel.js';
@@ -70,6 +70,7 @@ export function createBoardView(host, options = {}) {
   let asked = 0; // when the nets were asked for
 
   /** The paste lies under the parts: with a page that draws them it is there by itself while they are off, until somebody presses its switch. */
+  const unread = new Set(); // the sides whose paste file can't be read
   const pasteByItself = () => Boolean(above) && S.look === 'real' && !S.show.parts;
   const shown = (key) => (key === 'paste' ? S.show.paste ?? pasteByItself() : S.show[key]);
   const press = (key) => {
@@ -102,7 +103,21 @@ export function createBoardView(host, options = {}) {
   function baseContent() {
     if (S.look === 'xray') return once(`x${S.side}${shownLayers()}`, () => painter.xray(shownLayers(), { side: S.side, rect: area }));
     const on = FACE_LAYERS.filter(shown);
-    return once(`f${S.side}${on}`, () => faceContent(renderer, data.faces[S.side], { show: on, palette: colors, rect: area }));
+    if (!on.includes('paste') || unread.has(S.side)) return once(`f${S.side}${on}`, () => faceContent(renderer, data.faces[S.side], { show: on.filter((k) => k !== 'paste'), palette: colors, rect: area }));
+    // the paste comes by itself: a file of it that can't be read must not take the board along
+    const { side: from } = S;
+    return once(`f${from}${on}`, () => draw(async (g, job) => {
+      const picture = (show) => facePicture(renderer, data.faces[from], { bounds: job.rect, show, palette: colors, width: job.width, height: job.height });
+      const canvas = await picture(on).catch(async () => {
+        letGo();
+        const without = await picture(on.filter((k) => k !== 'paste')); // it wasn't the paste: then this fails, too
+        unread.add(from);
+        say();
+        return without;
+      });
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.drawImage(canvas, 0, 0);
+    }, area));
   }
   function printContent() {
     if (S.look !== 'xray' || noFace) return nothing();
@@ -336,6 +351,7 @@ export function createBoardView(host, options = {}) {
   const DRAWS = /D0?[13]\*/; // a flash or a stroke
   const pasteWords = (from) => {
     const { layers: files, missing } = data.faces[from];
+    if (unread.has(from)) return 'The solder paste file can’t be read';
     if (!files.paste) return missing?.paste || 'No solder paste layer in the files';
     return DRAWS.test(files.paste) ? null : `The stencil has no opening on the ${from}`;
   };
