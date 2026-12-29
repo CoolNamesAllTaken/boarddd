@@ -155,7 +155,8 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
   // --- pin 1: a dot on top of the part
   const dots = new THREE.Group();
   const dotMaterial = new THREE.MeshBasicMaterial();
-  const colorDots = () => dotMaterial.color.setStyle(getComputedStyle(host).getPropertyValue('--bdv-pin').trim() || PIN1);
+  // three.js leaves a color it can't read (oklch(), #rrggbbaa) as it was, with a word in the console: the default, then.
+  const colorDots = () => dotMaterial.color.setStyle(PIN1).setStyle(getComputedStyle(host).getPropertyValue('--bdv-pin').trim() || PIN1);
   colorDots();
   const ball = new THREE.SphereGeometry(1, 14, 10);
   function addDots() {
