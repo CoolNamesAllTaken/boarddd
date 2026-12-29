@@ -12,6 +12,7 @@ import { renderContent } from '../view2d/content.js';
 const DEFAULT_THICKNESS = 1.6;
 const CHOSEN = '#38a8ff';
 const LIT = '#ffd23f';
+/** Pin 1's dot, where the page sets no --bdv-pin: the color of the flat board's (boardview/style.js). */
 const PIN1 = '#ff3ea5';
 /** Taken apart all the way, the layers stand this share of the board's longer side apart in all. */
 const SPREAD = 0.6;
@@ -153,7 +154,10 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
 
   // --- pin 1: a dot on top of the part
   const dots = new THREE.Group();
-  const dotMaterial = new THREE.MeshBasicMaterial({ color: PIN1 });
+  const dotMaterial = new THREE.MeshBasicMaterial();
+  // three.js leaves a color it can't read (oklch(), #rrggbbaa) as it was, with a word in the console: the default, then.
+  const colorDots = () => dotMaterial.color.setStyle(PIN1).setStyle(getComputedStyle(host).getPropertyValue('--bdv-pin').trim() || PIN1);
+  colorDots();
   const ball = new THREE.SphereGeometry(1, 14, 10);
   function addDots() {
     for (const p of model.parts) {
@@ -417,7 +421,7 @@ export function createSolidView(host, { data, model, painter, renderer, palette 
       controls.update();
       viewer.requestRender();
     },
-    setTheme(next) { viewer.setTheme(next); backdrop = null; if (state) arrange(); },
+    setTheme(next) { viewer.setTheme(next); colorDots(); backdrop = null; if (state) arrange(); },
     /** Whether a part stands there as a plain block, for want of a model. */
     isBlock: (ref) => plain.has(ref),
     /** What was matched: { bodies, blocks, covers, method, unmatched } */

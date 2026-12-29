@@ -62,6 +62,19 @@ test('the parts stand on the board by name; a press on a body or a pad chooses i
   expect(errors).toEqual([]);
 });
 
+test("pin 1's dots have the page's color, the flat board's own where it sets none", async ({ page }) => {
+  await open(page);
+  const colors = () => inScene(page, (all) => [...new Set(all.filter((o) => o.geometry?.type === 'SphereGeometry').map((o) => o.material.color.getHexString()))]);
+  expect(await colors()).toEqual(['ff3ea5']);
+  await page.evaluate(() => { document.querySelector('.bdv').style.setProperty('--bdv-pin', 'rgb(0, 128, 96)'); view.setTheme('dark'); });
+  expect(await colors()).toEqual(['008060']);
+  // What three.js can't read is the default, not white and not the color before.
+  for (const color of ['oklch(0.7 0.15 150)', '#00806080', 'rgb(0 128 96)', 'nonsense']) {
+    await page.evaluate((c) => { document.querySelector('.bdv').style.setProperty('--bdv-pin', c); view.setTheme('light'); }, color);
+    expect(await colors(), color).toEqual(['ff3ea5']);
+  }
+});
+
 test('the bodies stand where their pads are, on their side of the board', async ({ page }) => {
   await open(page);
   const off = await page.evaluate(async () => {
