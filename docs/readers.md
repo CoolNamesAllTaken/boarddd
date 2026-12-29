@@ -32,6 +32,7 @@ open("board.json", "w").write(board.to_json())
 | `io.bom` | BOMs in any tool's layout; DNP; consolidation | `pcb/bom.py` |
 | `step.text` | a STEP's assembly tree as text: refdes, placements, sides, extents | `step/stepmeta.py` |
 | `step.slim` | a STEP without the board dressing (pads, silk, mask) for the browser | `step/stepslim.py` |
+| `step.slimfile` | a STEP file made small on disk: films out, equal geometry stored once, every part as it was (numpy) | written for boarddd |
 | `step.modelfile` | whether a GLB/glTF/STEP/STL is what its name says | `step/modelfile.py` |
 | `step.registration` | the rigid transform from a STEP's frame onto the placements | `pcb/registration.py` |
 

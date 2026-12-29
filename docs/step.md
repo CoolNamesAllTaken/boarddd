@@ -4,12 +4,13 @@
 pip install "boarddd[step] @ git+https://github.com/CoolNamesAllTaken/boarddd@vX.Y.Z#subdirectory=python"
 ```
 
-`boarddd.step` has two halves:
+`boarddd.step` has two halves and something between them:
 
 | | modules | needs |
 |---|---|---|
 | text | `text` (assembly tree, refdes, placements, extents), `slim` (a STEP without the board dressing), `modelfile` (sniffing), `registration` (STEP frame ⇄ placements) | stdlib |
-| engine | `occ`, `index`, `split`, `measure`, `fingerprint`, `work`, `cache`, `hlr`, `cli`, `glb` | the `[step]` extra: cadquery-ocp, numpy, shapely (DracoPy for `glb`) |
+| numpy | `index` (where every entity is, a product cut out), `slimfile` (a STEP file made small) | numpy |
+| engine | `occ`, `split`, `measure`, `fingerprint`, `work`, `cache`, `hlr`, `cli`, `glb`, `slimcheck` | the `[step]` extra: cadquery-ocp, numpy, shapely (DracoPy for `glb`) |
 
 Importing an engine module without the extra raises an `ImportError` that names it:
 `boarddd.step.split needs the [step] extra (OCP, numpy, shapely not installed): pip install 'boarddd[step]'`.
@@ -69,6 +70,52 @@ Settings (environment): `BOARDDD_STEP_WORKERS`, `BOARDDD_STEP_CACHE`, `BOARDDD_S
 `MAGPIE_*` names are still read. The cache keeps magpie's entry layout under a version of its own
 (`boarddd-step-cache/1`), so a magpie cache is not reused.
 
+## A big STEP file made small
+
+```bash
+python -m boarddd.step.slimfile board.step board.step.gz      # or .stpz, or plain .step; reads all of them too
+python -m boarddd.step.slimcheck board.step board.step.gz     # OpenCascade's word that every part is the same
+```
+
+```python
+from boarddd.step.slimfile import NotSlimmed, run, slim_file
+
+report = slim_file("board.step", "board.step.gz")              # in this process
+try:
+    report = run("upload.step", "upload.step.gz", memory_mb=2048, seconds=300, unpacked_mb=400)  # in its own, limited
+except NotSlimmed as why:                                        # TooBig is one: keep the original, nothing was written
+    ...
+report.before, report.after, report.target_bytes, report.parts, report.models, report.films, report.heaviest
+```
+
+What makes an exported board big is hardly ever the shape of its parts:
+
+- **the board's own films**, each a body: pads, silkscreen, solder mask, tracks, zones, vias (KiCad: `<board>_pad`
+  and so on). They go. The board body (`<board>_PCB`: outline, holes, thickness) is under one percent of the
+  file and stays as it is, so the board's plane, outline and offset are found as before;
+- **the same point, direction, axis, plane or colour written again at every use.** It is stored once and referred to.
+
+Every part keeps its faces, edges, solids, numbers, name, designator, place and colours: no face is simplified, no
+number rounded. KiCad's demo boards, exported with KiCad 10 and its stock models:
+
+| export | STEP | gzipped | slimmed | gzipped |
+|---|---|---|---|---|
+| CM5 MINIMA with pads, silkscreen, mask, all copper | 58.9 MB | 10.2 MB | 0.8 MB | 0.16 MB |
+| royalblue54L_feather, the same | 46.6 MB | 8.1 MB | 2.1 MB | 0.42 MB |
+| pic_programmer with pads, silkscreen, mask | 11.0 MB | 2.0 MB | 2.0 MB | 0.41 MB |
+| royalblue54L_feather, parts and board only | 4.7 MB | 0.9 MB | 2.8 MB | 0.56 MB |
+
+(4, 7, 54 and 47 parts: the first two boards name some models KiCad's STEP library doesn't have.) Boards of 300 parts
+and 60 MB come to about 19 MB, 3.5 to 4 MB gzipped, in 10 to 20 seconds and 0.3 GB; 350 MB took two minutes and 1.4 GB (a busy machine).
+
+What it won't do unasked: a module whose model is itself an exported board has films of its own. They belong to the part,
+and stay; `inside=("silkscreen", "soldermask")` (`--inside`) takes them out where one module is most of the file. A file
+it does not fully understand (two DATA sections, an ANCHOR section, an entity defined twice, a statement it can't tell
+from the next) raises `NotSlimmed`; the result is read again and compared before it is handed over.
+
+A model's text `identity` changes with it (the geometry's fingerprints don't), so a slimmed board meets the `cache` as new
+once. `step.slim` stays what it was: films out of a text in memory, entity numbers kept, for the browser's kernel.
+
 ## libGL
 
 The cadquery-ocp wheel links `libGL.so.1` although nothing is drawn. Install it (`apt-get install -y
@@ -104,6 +151,8 @@ became hooks; settings renamed. Each module's docstring names its source.
 - `python/tests/step/fixtures_occ/tiny.step` + `tiny-pos.csv`: magpie's synthetic board of KiCad stock
   footprints and models (`make_board.py`): repeated instances, a bottom-side part, a QFN with two
   exposed-pad versions, a model offset, a domed LED;
+- `fixtures_occ/tiny-films.step.gz`: the same board with tracks, vias and a zone, exported with every film KiCad can
+  write, for `slimfile` and `slimcheck`;
 - `fixtures_occ/library/`: three KiCad stock models (R_0402, C_0603, L_0603: identical solids, different
   colours);
 - `fixtures/generated/step/royalblue54L_feather.step.gz`: KiCad's royalblue54L_feather demo exported with

@@ -42,7 +42,8 @@ numbers for the board above: CERN-OHL-P v2).
 | `make_exchange.sh` | script | written for boarddd | MIT (this repository) |
 
 The `[step]` extra's own fixtures live next to its tests: `python/tests/step/fixtures_occ/tiny.step` and
-`tiny-pos.csv` (magpie's synthetic board, `make_board.py`, of KiCad stock footprints and 3D models) and
+`tiny-pos.csv` (magpie's synthetic board, `make_board.py`, of KiCad stock footprints and 3D models),
+`tiny-films.step.gz` (the same with copper, silkscreen and mask as bodies) and
 `fixtures_occ/library/*.step` (three KiCad stock 3D models, unmodified): KiCad's libraries are CC-BY-SA 4.0
 with the KiCad libraries exception; the script is MIT.
 

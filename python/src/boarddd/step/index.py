@@ -43,22 +43,40 @@ require(__name__, ("numpy",))
 
 import numpy as np  # noqa: E402
 
-__all__ = ["Index", "Occurrence", "Structure", "structure", "carve", "identity", "axis_matrix"]
+__all__ = ["Index", "Occurrence", "Structure", "structure", "board_root", "carve", "identity", "axis_matrix"]
 
 _START = re.compile(rb"#(\d{1,18})\s*=\s*")
 _REF_BYTES = re.compile(rb"#(\d{1,18})(?!\d)")
 
 
-def _scan(data: bytes, begin: int, end: int):
+#: How much of the file one pass of the scan looks at: the scan's working arrays are several times that.
+SCAN_BYTES = 16 << 20
+#: How many references the table of them takes in at a time.
+CSR_REFERENCES = 2_000_000
+
+
+def _scan(data, begin: int, end: int):
     """
     Entity starts and every reference in the DATA section, with numpy over the raw bytes: a
     263 MB file has 25 million references, which as Python objects would be gigabytes.
 
     Returns (ids, statement starts, body starts, reference positions, referenced numbers).
     A '#' starts a statement when the last non-blank before it is ';' (DATA; ends that way
-    too); everything else is a reference.
+    too); everything else is a reference. Read SCAN_BYTES at a time, so `data` may be a mapped
+    file and the working arrays stay small.
     """
     raw = np.frombuffer(data, dtype=np.uint8)
+    pieces, quotes = [], 0
+    for low in range(begin, max(end, begin + 1), SCAN_BYTES):
+        *piece, seen = _scan_piece(raw, low, min(low + SCAN_BYTES, end), quotes)
+        quotes += seen
+        pieces.append(piece)
+    ids, starts, bodies, hashes, numbers = (np.concatenate(column) for column in zip(*pieces, strict=True))
+    return ids, starts, bodies, hashes, numbers
+
+
+def _scan_piece(raw: np.ndarray, begin: int, end: int, quotes_before: int):
+    """`_scan` for the '#' in raw[begin:end], and how many quotes there are in it."""
     last = len(raw) - 1
     # Byte positions fit in 32 bits below 2 GB (the size guard is below that): half the memory.
     small = np.int32 if len(raw) < 2**31 - 1 else np.int64
@@ -66,7 +84,8 @@ def _scan(data: bytes, begin: int, end: int):
     # Not inside a string ('Context #869' is a name, not a reference): inside means an odd
     # number of quotes before it, which an escaped '' does not change.
     quotes = (np.flatnonzero(raw[begin:end] == ord("'")) + begin).astype(small)
-    hashes = hashes[np.searchsorted(quotes, hashes) % 2 == 0]
+    seen = len(quotes)
+    hashes = hashes[(np.searchsorted(quotes, hashes) + quotes_before) % 2 == 0]
     del quotes
     numbers = np.zeros(len(hashes), dtype=np.int64)
     length = np.zeros(len(hashes), dtype=np.int8)
@@ -112,7 +131,7 @@ def _scan(data: bytes, begin: int, end: int):
             break
         body = body + moving
     bodies = body
-    return ids, starts, bodies, hashes, numbers
+    return ids, starts, bodies, hashes, numbers, seen
 
 
 def _first(values: np.ndarray) -> np.ndarray:
@@ -130,9 +149,12 @@ _TYPE = re.compile(r"\s*([A-Z_0-9]+)\s*\(")
 
 
 class Index:
-    """Where each entity's statement is in the file; entities are parsed only when asked for."""
+    """
+    Where each entity's statement is in the file; entities are parsed only when asked for.
+    `data` is the file's bytes, or a `mmap` of it (a big file then costs no memory of its own).
+    """
 
-    def __init__(self, data: bytes):
+    def __init__(self, data):
         self.data = data
         begin = data.find(b"DATA;")
         end = data.rfind(b"ENDSEC;")
@@ -155,20 +177,23 @@ class Index:
         Every reference in the file, once: entity i refers to `targets[offsets[i]:offsets[i+1]]`
         (entity indices, in the order written). Walks of the graph are then array operations.
         """
-        owner = (np.searchsorted(self.starts, positions, side="right") - 1).astype(np.int32)
-        # The '#12' that starts entity 12's own statement is its name, not a reference.
-        keep = (owner >= 0) & (positions >= self.bodies[np.clip(owner, 0, None)])
-        owner, numbers = owner[keep], numbers[keep]
-        if self.order is not None:
-            sorted_ids = self.ids[self.order]
-            at = np.clip(np.searchsorted(sorted_ids, numbers), 0, len(sorted_ids) - 1)
-            target = np.where(sorted_ids[at] == numbers, self.order[at], -1)
-        else:
-            at = np.clip(np.searchsorted(self.ids, numbers), 0, len(self.ids) - 1)
-            target = np.where(self.ids[at] == numbers, at, -1)
-        valid = target >= 0
-        self.targets = target[valid].astype(np.int32 if len(self.ids) < 2**31 - 1 else np.int64)
-        self.offsets = np.searchsorted(owner[valid], np.arange(len(self.ids) + 1))
+        sorted_ids = self.ids if self.order is None else self.ids[self.order]
+        owners, targets = [], []
+        for low in range(0, len(positions), CSR_REFERENCES):
+            where, named = positions[low : low + CSR_REFERENCES], numbers[low : low + CSR_REFERENCES]
+            owner = (np.searchsorted(self.starts, where, side="right") - 1).astype(np.int32)
+            # The '#12' that starts entity 12's own statement is its name, not a reference.
+            keep = (owner >= 0) & (where >= self.bodies[np.clip(owner, 0, None)]) if len(self.ids) else owner >= 0
+            owner, named = owner[keep], named[keep]
+            if not len(named):
+                continue
+            at = np.clip(np.searchsorted(sorted_ids, named), 0, len(sorted_ids) - 1)
+            valid = sorted_ids[at] == named
+            owners.append(owner[valid])
+            targets.append((at if self.order is None else self.order[at])[valid].astype(np.int32))
+        owner = np.concatenate(owners) if owners else np.zeros(0, dtype=np.int32)
+        self.targets = np.concatenate(targets) if targets else np.zeros(0, dtype=np.int32)
+        self.offsets = np.searchsorted(owner, np.arange(len(self.ids) + 1, dtype=np.int32))
 
     def position(self, identifier: int) -> int | None:
         return self._position(identifier)
@@ -269,7 +294,9 @@ class Index:
         data, bodies = self.data, self.bodies
         for position in candidates:
             start = int(bodies[position])
-            if data.startswith(encoded, start) and data[start + len(encoded) : start + len(encoded) + 1] in (
+            if data[start : start + len(encoded)] == encoded and data[
+                start + len(encoded) : start + len(encoded) + 1
+            ] in (
                 b"(",
                 b" ",
                 b"\n",
@@ -402,8 +429,11 @@ def _transform(index: Index, cdsr: int) -> np.ndarray | None:
     return None
 
 
-def structure(index: Index) -> Structure:
-    """The assembly tree and what the carving needs, from a few scans of the text."""
+def structure(index: Index, *, styles: bool = True) -> Structure:
+    """
+    The assembly tree and what the carving needs, from a few scans of the text. Without `styles`
+    only the tree: what colours what is left out, which `carve` and `identity` need.
+    """
     occurrences = []
     for identifier in index.of_type("NEXT_ASSEMBLY_USAGE_OCCURRENCE"):
         body = index.entity(identifier)[1]
@@ -447,7 +477,7 @@ def structure(index: Index) -> Structure:
         else:
             names[identifier] = ""
     styled: dict[int, int] = {}
-    for kind in ("STYLED_ITEM", "OVER_RIDING_STYLED_ITEM"):
+    for kind in ("STYLED_ITEM", "OVER_RIDING_STYLED_ITEM") if styles else ():
         for identifier in index.of_type(kind):
             refs = index.refs(identifier)
             if refs:
@@ -463,7 +493,8 @@ def structure(index: Index) -> Structure:
         if index.position(item) is not None and index.position(target) is not None
     ]
     special = {index.position(o.id): "NEXT_ASSEMBLY_USAGE_OCCURRENCE" for o in occurrences}
-    special.update({index.position(i): "COLOUR_RGB" for i in index.of_type("COLOUR_RGB")})
+    if styles:
+        special.update({index.position(i): "COLOUR_RGB" for i in index.of_type("COLOUR_RGB")})
     return Structure(
         index,
         occurrences,
@@ -479,6 +510,20 @@ def structure(index: Index) -> Structure:
         special,
         index.of_type("APPLICATION_PROTOCOL_DEFINITION"),
     )
+
+
+def board_root(found: Structure) -> int | None:
+    """The board's product definition, unwrapped of single-child shells."""
+    root = found.root
+    for _ in range(4):
+        children = found.children.get(root, [])
+        if len(children) != 1:
+            break
+        inner = children[0].child
+        if len(found.children.get(inner, [])) <= 1 or not np.allclose(children[0].placement, np.eye(4)):
+            break
+        root = inner
+    return root
 
 
 # ─── Carving ─────────────────────────────────────────────────────────────────
