@@ -8,15 +8,17 @@ proof, which takes nothing from it on trust: OpenCascade reads both files whole,
 would, and what it makes of them is compared.
 
 * **Every instance**, at every level: its name, its model's name, where it is and a colour of its own,
-  exactly. Missing and new ones are named. The board's films that are gone are listed as left out.
+  exactly. Missing and new ones are named. The board's own films may be gone, and are listed as left
+  out. Films inside a part are the part's: they are compared like anything else, and one that is gone
+  is missing, unless `inside` (`--inside silkscreen,soldermask`) says that it was taken out on purpose.
 * **Every model** and the board body: solids, faces, edges and vertices, faces of each surface type,
   volume, area and bounding box from the exact B-rep.
 * **Every surface and colour**: both are tessellated alike (`boarddd.step.glb`'s full level of
   detail) and compared triangle by triangle within each colour; the largest distance between
   corresponding points is reported. The tessellation follows the exact surfaces, so equal
   surfaces give equal triangles, and a picture drawn from either file is the same picture.
-* **Every face counted**: the texts must hold equally many outside the films, and OpenCascade must
-  have made as many of them, in both files. What it could not read, nobody has compared: then the
+* **Every face counted**: the texts must hold equally many without the films left out, and OpenCascade
+  must have made as many of them, in both files. What it could not read, nobody has compared: then the
   files do not pass, however alike the rest is.
 
 Exit code 0 when all of it agrees, 1 when anything does not. Needs the `[step]` extra, and as much
@@ -111,25 +113,35 @@ def _own_colors(label) -> list:
     return found
 
 
-def _read(path: str) -> dict:
+def _film_names(path: str) -> set[str]:
+    """What the films in a file are called, its board's own and those inside parts."""
+    found = stepindex.structure(stepindex.Index(Path(path).read_bytes()), styles=False)
+    films = films_in(found)
+    return {found.names.get(o.child, "") for o in found.occurrences if o.id in films}
+
+
+def _read(task: tuple[str, frozenset[str]]) -> dict:
     """
-    A file read whole: {"instances": [(path of names, model's name, placement, colours, key of its model, film)],
-    "models": {key: `model`}, "faces": in the text outside films, "read": of those, by OpenCascade}.
+    A file read whole, but for the films called as in `skipped`, which the other file does not have:
+    {"instances": [(path of names, model's name, placement, colours, key of its model, film)],
+    "models": {key: `model`}, "faces": in the text, "read": of those, by OpenCascade}.
+    `film`: None, or its kind and whether it is one of the board's own.
     """
+    path, skipped = task
     from OCP.TopAbs import TopAbs_FACE
     from OCP.XCAFDoc import XCAFDoc_Editor
 
     from . import occ
 
     document = occ.read(path)
-    instances, models, films, faces = [], {}, set(), {}
+    instances, models, faces = [], {}, {}
 
     def name(label) -> str:
         # An unnamed instance is called by its label in this document, another one in the next.
         said = occ.label_name(label)
         return "=>" if _LABEL.match(said) else said
 
-    def visit(label, names: tuple, placed, film: str | None, depth: int):
+    def visit(label, names: tuple, placed, film: tuple[str, bool] | None, depth: int, board: bool):
         product = occ.referred(label)
         inside = occ.components(product) if depth < _DEPTH else []
         key = None
@@ -137,33 +149,35 @@ def _read(path: str) -> dict:
             key = occ.label_entry(product)
             shape = occ.shape_of(product)
             faces[key] = 0 if shape is None or shape.IsNull() else _count(shape, TopAbs_FACE)
-            if film:
-                films.add(key)
-            elif key not in models:
+            if key not in models and not (film and occ.label_name(product) in skipped):
                 alone = occ.new_doc()
                 XCAFDoc_Editor.Extract_s(product, alone.shapes.Label(), False)
                 models[key] = model(alone)
         instances.append((names, occ.label_name(product), placed.tolist(), _own_colors(label), key, film))
         kinds = films_among([(occ.label_name(i), occ.label_name(occ.referred(i))) for i in inside])
+        # The board is the root, or the one thing in it (`index.board_root`).
+        wrapped = board and len(inside) == 1 and len(occ.components(occ.referred(inside[0]))) > 1
         for instance, kind in zip(inside, kinds, strict=True):
-            film_here = kind if kind and not occ.components(occ.referred(instance)) else None
-            visit(instance, names + (name(instance),), placed @ occ.location_matrix(instance), film_here, depth + 1)
+            film_here = (kind, board) if kind and not occ.components(occ.referred(instance)) else None
+            at = placed @ occ.location_matrix(instance)
+            visit(instance, names + (name(instance),), at, film_here, depth + 1, wrapped)
 
     for label in occ.free_shapes(document):
-        visit(label, (), np.eye(4), None, 0)
+        visit(label, (), np.eye(4), None, 0, True)
     return {
         "instances": instances,
         "models": models,
-        "faces": _faces(path),
+        "faces": _faces(path, skipped),
         "read": sum(count for key, count in faces.items() if key in models),
     }
 
 
-def _faces(path: str) -> int:
-    """The faces in a file's text, without those that only its films have."""
+def _faces(path: str, skipped: frozenset[str]) -> int:
+    """The faces in a file's text, without those that only the films called as in `skipped` have."""
     index = stepindex.Index(Path(path).read_bytes())
     found = stepindex.structure(index, styles=False)
-    films = films_in(found)
+    all_films = films_in(found)
+    films = {o.id for o in found.occurrences if o.id in all_films and found.names.get(o.child, "") in skipped}
     other = {o.child for o in found.occurrences if o.id not in films}
     reached = np.zeros(len(index), dtype=bool)
     for product in {o.child for o in found.occurrences if o.id in films} - other:
@@ -214,22 +228,28 @@ def _differences(name: str, one: dict, two: dict) -> dict:
     }
 
 
-def compare(before: str | os.PathLike, after: str | os.PathLike, *, workers: int = 2) -> dict:
+def compare(
+    before: str | os.PathLike, after: str | os.PathLike, *, inside: tuple[str, ...] = (), workers: int = 2
+) -> dict:
     """
     {"same": bool, "parts", "models", "left_out", "missing", "new", "moved", "recoloured", "differing",
-    "distance_mm", "unseen_faces", "lost_faces", ...}: see the module's text. `left_out`: films of the
-    board that `after` does not have. With `workers` above 1 each file is read in a process of its own.
+    "distance_mm", "unseen_faces", "lost_faces", ...}: see the module's text. `left_out`: films that
+    `after` does not have, the board's own and, of the kinds named in `inside`, those inside parts. With
+    `workers` above 1 each file is read in a process of its own.
     """
     started = time.perf_counter()
     with tempfile.TemporaryDirectory() as folder:
         texts = [str(Path(folder) / name) for name in ("before.step", "after.step")]
         for source, text in zip((before, after), texts, strict=True):
             unpack(source, text)
+        # Films that are in both files are compared; of those left out only the names are of interest.
+        gone = frozenset(_film_names(texts[0]) - _film_names(texts[1]))
+        tasks = [(texts[0], gone), (texts[1], frozenset())]
         if workers > 1:
             with ProcessPoolExecutor(2, mp_context=multiprocessing.get_context("spawn")) as pool:
-                old, new = pool.map(_read, texts)
+                old, new = pool.map(_read, tasks)
         else:
-            old, new = map(_read, texts)
+            old, new = map(_read, tasks)
 
     # One name can stand several times under a parent: they are paired in the file's order.
     unpaired: dict[tuple, list] = {}
@@ -241,17 +261,16 @@ def compare(before: str | os.PathLike, after: str | os.PathLike, *, workers: int
         said = f"{'/'.join(names) or 'the file'} ({product})"
         partners = unpaired.get((names, product))
         if not partners:
-            (left_out if film else missing).append(said)
+            meant = film and (film[1] or film[0] in inside)
+            (left_out if meant else missing).append(said)
             continue
         partner = partners.pop(0)
         if placement != partner[2]:
             moved.append(said)
         if colors != partner[3]:
             recoloured.append(said)
-        if film:
-            continue
         kept += bool(names)
-        parts += len(names) == 1 and not (names[0] == "=>" and product.endswith(_BOARD))
+        parts += len(names) == 1 and not film and not (names[0] == "=>" and product.endswith(_BOARD))
         if (key is None) != (partner[4] is None):
             missing.append(said)
         elif key is not None:
@@ -291,11 +310,13 @@ def _main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m boarddd.step.slimcheck", description=__doc__.split("\n\n")[0])
     parser.add_argument("before")
     parser.add_argument("after")
+    parser.add_argument("--inside", default="", help="films taken out of parts on purpose, as slimfile was told")
     parser.add_argument("--workers", type=int, default=2, help="1: read one file after the other, for less memory")
     parser.add_argument("--json", action="store_true", help="the whole result as JSON")
     args = parser.parse_args(argv)
     try:
-        found = compare(args.before, args.after, workers=args.workers)
+        inside = tuple(kind for kind in args.inside.split(",") if kind)
+        found = compare(args.before, args.after, inside=inside, workers=args.workers)
     except ValueError as error:  # not a STEP file, or one OpenCascade makes nothing of
         print(f"NOT the same: {error}")
         return 1

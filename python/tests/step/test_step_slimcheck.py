@@ -192,7 +192,10 @@ def test_another_unit_is_seen(slim, tmp_path):
 
 
 def _assembly(path, *parts) -> None:
-    """Boxes under one parent as OpenCascade writes them: (product, name of the instance or None, size, x)."""
+    """
+    An assembly as OpenCascade writes it. Its parts: (product, name of the instance or None, what, x), where
+    what is the size of a box, or a list of parts again.
+    """
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
     from OCP.gp import gp_Trsf, gp_Vec
     from OCP.STEPCAFControl import STEPCAFControl_Writer
@@ -202,21 +205,55 @@ def _assembly(path, *parts) -> None:
     from OCP.TopLoc import TopLoc_Location
 
     document = occ.new_doc()
-    root = document.shapes.NewShape()
-    TDataStd_Name.Set_s(root, TCollection_ExtendedString("enclosure"))
-    for product, name, size, x in parts:
-        label = document.shapes.AddShape(BRepPrimAPI_MakeBox(*size).Shape(), False)
-        TDataStd_Name.Set_s(label, TCollection_ExtendedString(product))
-        place = gp_Trsf()
-        place.SetTranslation(gp_Vec(x, 0, 0))
-        instance = document.shapes.AddComponent(root, label, TopLoc_Location(place))
-        if name:
-            TDataStd_Name.Set_s(instance, TCollection_ExtendedString(name))
+
+    def build(name, parts):
+        root = document.shapes.NewShape()
+        TDataStd_Name.Set_s(root, TCollection_ExtendedString(name))
+        for product, instance_name, what, x in parts:
+            if isinstance(what, list):
+                label = build(product, what)
+            else:
+                label = document.shapes.AddShape(BRepPrimAPI_MakeBox(*what).Shape(), False)
+                TDataStd_Name.Set_s(label, TCollection_ExtendedString(product))
+            place = gp_Trsf()
+            place.SetTranslation(gp_Vec(x, 0, 0))
+            instance = document.shapes.AddComponent(root, label, TopLoc_Location(place))
+            if instance_name:
+                TDataStd_Name.Set_s(instance, TCollection_ExtendedString(instance_name))
+        return root
+
+    build("enclosure", parts)
     document.shapes.UpdateAssemblies()
     writer = STEPCAFControl_Writer()
     writer.SetNameMode(True)
     writer.Transfer(document.doc, STEPControl_AsIs)
     writer.Write(str(path))
+
+
+def test_the_films_of_a_module_are_compared_like_the_rest_of_it(tmp_path):
+    """
+    A module that is itself an exported board keeps its films, so they have to be there and the same. Left out
+    of the comparison because of their names, a module could lose its pads and pass.
+    """
+    board = [("main_PCB", None, (50, 40, 1.6), 0), ("main_pad", None, (3, 3, 0.1), 5)]
+    module = [("mod_PCB", None, (9, 8, 0.8), 0), ("mod_pad", None, (1, 1, 0.1), 2)]
+    before, after, other = (tmp_path / f"{n}.step" for n in ("before", "after", "other"))
+    _assembly(before, *board, ("mod 1", "IC1", module, 10))
+    assert slim_file(before, after).dropped == ["main_pad"]
+    found = compare(before, after, workers=1)
+    assert found["same"] and (found["models"], found["faces"], found["instances"]) == (3, 18, 4), found
+    assert len(found["left_out"]) == 1 and "main_pad" in found["left_out"][0]
+
+    _assembly(other, board[0], ("mod 1", "IC1", [module[0], ("mod_pad", None, (1, 1, 0.12), 2)], 10))
+    found = compare(before, other, workers=1)
+    assert not found["same"] and [d["name"] for d in found["differing"]] == ["mod_pad"]
+
+    slim_file(before, other, inside=("pads",))
+    found = compare(before, other, workers=1)
+    assert not found["same"] and "mod_pad" in found["missing"][0]
+    found = compare(before, other, inside=("pads",), workers=1)
+    assert found["same"] and len(found["left_out"]) == 2 and found["faces"] == 12
+    assert not compare(before, other, inside=("silkscreen",), workers=1)["same"]
 
 
 def test_a_gap_pad_is_no_film(tmp_path):
@@ -292,4 +329,6 @@ def test_the_command_says_so(slim, filmed, capsys):
     assert _main([str(filmed), str(slim), "--workers", "2"]) == 0
     assert capsys.readouterr().out.startswith("the same: 11 parts")
     assert _main([str(slim), str(filmed), "--workers", "2"]) == 1  # the films would be new
+    assert "NOT the same" in capsys.readouterr().out
+    assert _main([str(HERE / "stepkit.py"), str(slim), "--workers", "1"]) == 1
     assert "NOT the same" in capsys.readouterr().out

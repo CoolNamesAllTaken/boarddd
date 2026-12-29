@@ -106,7 +106,8 @@ number rounded. KiCad's demo boards, exported with KiCad 10 and its stock models
 | royalblue54L_feather, parts and board only | 4.7 MB | 0.9 MB | 2.8 MB | 0.56 MB |
 
 (4, 7, 54 and 47 parts: the first two boards name some models KiCad's STEP library doesn't have.) Boards of 300 parts
-and 60 MB come to about 19 MB, 3.5 to 4 MB gzipped, in 10 to 20 seconds and 0.3 GB; 350 MB took two minutes and 1.4 GB (a busy machine).
+and 60 MB come to about 19 MB, 3.5 to 4 MB gzipped, in 10 to 25 seconds and 0.3 GB; 350 MB took two minutes and 1.4 GB
+(a busy machine).
 
 What it won't do unasked: a module whose model is itself an exported board has films of its own. They belong to the part,
 and stay; `inside=("silkscreen", "soldermask")` (`--inside`) takes them out where one module is most of the file. For a
@@ -118,7 +119,8 @@ compared before it is handed over. `run` works in a folder `.slim-*` beside the 
 stops the child at a limit.
 
 `slimcheck` has OpenCascade read both files whole, compares every instance, model, face, colour and triangle, and passes
-them only when every face in the text has been read and compared. A board with its copper in it takes minutes.
+them only when every face in the text has been read and compared. The board's own films may be gone; one gone from inside
+a part is missing, unless `inside` (`--inside`) says so here too. A board with its copper in it takes minutes.
 
 A model's text `identity` changes with it (the geometry's fingerprints don't), so a slimmed board meets the `cache` as new
 once. `step.slim` stays what it was: films out of a text in memory, entity numbers kept, for the browser's kernel.
