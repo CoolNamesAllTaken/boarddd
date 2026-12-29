@@ -28,7 +28,8 @@ has parameter curves are left alone, because readers tell those apart by which e
 
 Films inside a part (a module whose model is itself an exported board) belong to the part, and stay.
 `inside=("silkscreen", "soldermask")` takes those out too, for files where one module is most of what
-is left; it is never done unless asked for, and then named in the report.
+is left; it is never done unless asked for, and then named in the report. A file that is one part's
+model and not a board gets `films=()`: it may be an exported board too, and its films are the part's.
 
 **Large and hostile files.** The source is mapped, not read, and the index over it is numpy arrays:
 a few bytes for each reference. An application gives an upload to `run`, which does the work in a
@@ -657,6 +658,7 @@ def run(
     source: str | os.PathLike,
     target: str | os.PathLike,
     *,
+    films: tuple[str, ...] = FILMS,
     inside: tuple[str, ...] = (),
     memory_mb: int = MEMORY_MB,
     seconds: float = SECONDS,
@@ -669,8 +671,7 @@ def run(
     """
     command = [sys.executable, "-m", __name__, str(source), str(target), "--memory-mb", str(int(memory_mb))]
     command += ["--unpacked-mb", str(int(unpacked_mb)), "--seconds", str(int(seconds) + 1)]
-    if inside:
-        command += ["--inside", ",".join(inside)]
+    command += ["--films", ",".join(films), "--inside", ",".join(inside)]
     environment = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
     try:
         done = subprocess.run(command, capture_output=True, timeout=seconds, env=environment, stdin=subprocess.DEVNULL)
@@ -693,6 +694,7 @@ def _main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m boarddd.step.slimfile", description=__doc__.split("\n\n")[0])
     parser.add_argument("source", help="a board STEP file (.step, .stp, .step.gz, .stpz)")
     parser.add_argument("target", help="where to write it (.gz or .stpz: gzipped)")
+    parser.add_argument("--films", default=",".join(FILMS), help="the board's films to take out; '' for a part's model")
     parser.add_argument("--inside", default="", help="films to take out of parts too, e.g. silkscreen,soldermask")
     parser.add_argument("--unpacked-mb", type=int, help="refuse a file with more STEP text than this")
     parser.add_argument("--memory-mb", type=int, help="limit this process's address space")
@@ -709,14 +711,17 @@ def _main(argv: list[str] | None = None) -> int:
         report = slim_file(
             args.source,
             args.target,
+            films=tuple(kind for kind in args.films.split(",") if kind),
             inside=tuple(kind for kind in args.inside.split(",") if kind),
             max_unpacked=args.unpacked_mb * 1_000_000 if args.unpacked_mb else None,
         )
+    except ValueError as error:
+        if not isinstance(error, NotSlimmed):
+            parser.error(str(error))
+        print(json.dumps({"refused": str(error), "too_big": isinstance(error, TooBig)}))
+        return 3
     except MemoryError:
         print(json.dumps({"refused": "slimming needed more memory than it may use", "too_big": True}))
-        return 3
-    except NotSlimmed as error:
-        print(json.dumps({"refused": str(error), "too_big": isinstance(error, TooBig)}))
         return 3
     print(json.dumps(report.to_dict()))
     return 0

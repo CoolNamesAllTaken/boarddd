@@ -17,7 +17,10 @@ from stepkit import FIXTURES, HERE, REPO, REQUIRED, ROYALBLUE_GZ, ROYALBLUE_POS,
 
 require_occ()
 
+from test_step_slim import DRESSED  # noqa: E402
+
 from boarddd.step import glb, occ  # noqa: E402
+from boarddd.step import text as stepmeta  # noqa: E402
 from boarddd.step.slimcheck import _main, compare  # noqa: E402
 from boarddd.step.slimfile import slim_file  # noqa: E402
 from boarddd.step.split import split  # noqa: E402
@@ -109,6 +112,56 @@ def test_the_browser_reads_the_same_board(tmp_path):
         command = ["node", str(HERE / "js_step_dump.mjs"), str(path), str(ROYALBLUE_POS)]
         said.append(json.loads(subprocess.run(command, capture_output=True, check=True, cwd=REPO, timeout=600).stdout))
     assert said[0] == said[1] and len(said[1]["refs"]) == 47
+
+
+def _related(text: str) -> str:
+    """
+    R4's shape tied to its product by a relationship, as Altium, Creo and others write it: the product's
+    shape is a placement alone, and a SHAPE_REPRESENTATION_RELATIONSHIP says that the body is that too.
+    """
+    entities = stepmeta.entities(text)
+    (r4,) = [i for i, (kind, body) in entities.items() if kind == "PRODUCT" and body.startswith("PRODUCT('R_0603")][-1:]
+    refs = {i: [int(v) for v in re.findall(r"#(\d+)", body)] for i, (_kind, body) in entities.items()}
+
+    def users(of, kind):
+        return [i for i, (k, _body) in entities.items() if k == kind and of in refs[i]]
+
+    (formation,) = users(r4, "PRODUCT_DEFINITION_FORMATION")
+    (definition,) = users(formation, "PRODUCT_DEFINITION")
+    (shape,) = users(definition, "PRODUCT_DEFINITION_SHAPE")
+    (link,) = users(shape, "SHAPE_DEFINITION_REPRESENTATION")
+    body = refs[link][1]
+    items = refs[body]
+    axis = next(i for i in items if entities[i][0] == "AXIS2_PLACEMENT_3D")
+    top = max(entities) + 1
+    # Everything that named the body names the placement now: the product, and where it is placed.
+    text = re.sub(rf"(?<=[,(])#{body}(?=[,)])", f"#{top}", text)
+    extra = (
+        f"#{top}=SHAPE_REPRESENTATION('',(#{axis}),#{items[-1]});\n"
+        f"#{top + 1}=SHAPE_REPRESENTATION_RELATIONSHIP('','',#{top},#{body});\n"
+    )
+    return text.replace("ENDSEC;\nEND-ISO", extra + "ENDSEC;\nEND-ISO")
+
+
+def test_a_shape_tied_on_by_a_relationship_is_looked_at_too(slim, tmp_path):
+    """Cut out of the text such a model is empty, and 'the same' of nothing proves nothing: the files are read whole."""
+    before, after = tmp_path / "before.step", tmp_path / "after.step"
+    before.write_text(_related(slim.read_text("latin-1")), "latin-1")
+    slim_file(before, after)
+    found = compare(before, after, workers=1)
+    assert found["read_whole"] and found["same"] and found["unseen_faces"] == 0, found
+    assert found["faces"] == compare(slim, slim, workers=1)["faces"]
+
+    points = re.findall(r"CARTESIAN_POINT\('',\(-0\.8,[^)]*\)\)", after.read_text("latin-1"))
+    assert points, "a corner of the 1.6 mm resistor"
+    after.write_text(after.read_text("latin-1").replace(points[0], points[0].replace("-0.8,", "-0.81,")), "latin-1")
+    assert not compare(before, after, workers=1)["same"]
+
+
+def test_a_file_without_a_face_proves_nothing(tmp_path):
+    empty = tmp_path / "empty.step"
+    empty.write_text(DRESSED.replace("ADVANCED_FACE", "SOMETHING_ELSE"))
+    assert not compare(empty, empty, workers=1)["same"]
 
 
 # ─── It sees what is wrong ───────────────────────────────────────────────────

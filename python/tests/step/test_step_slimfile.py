@@ -473,6 +473,18 @@ def test_in_a_process_of_its_own(tmp_path):
     assert (report.parts, report.dropped, report.after) == (here.parts, here.dropped, here.after)
 
 
+def test_a_parts_model_keeps_its_films_in_a_process_too(tmp_path):
+    """A library part may itself be an exported board: `films=()` leaves it whole."""
+    target = tmp_path / "part.step"
+    report = run(FILMED, target, films=())
+
+    assert report.dropped == [] and report.after < 0.7 * report.before
+    products = {node.product for node in stepmeta.board_nodes(target.read_text("latin-1"))}
+    assert {"tiny_pad", "tiny_silkscreen", "tiny_soldermask", "tiny_copper", "tiny_via", "tiny_PCB"} == products
+    with pytest.raises(NotSlimmed, match="exit 2"):
+        run(FILMED, target, films=("glue",))
+
+
 def test_the_process_is_stopped_at_its_limits(tmp_path):
     target = tmp_path / "out.step.gz"
     with pytest.raises(TooBig, match="more than 1 MB"):

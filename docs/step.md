@@ -109,7 +109,8 @@ number rounded. KiCad's demo boards, exported with KiCad 10 and its stock models
 and 60 MB come to about 19 MB, 3.5 to 4 MB gzipped, in 10 to 20 seconds and 0.3 GB; 350 MB took two minutes and 1.4 GB (a busy machine).
 
 What it won't do unasked: a module whose model is itself an exported board has films of its own. They belong to the part,
-and stay; `inside=("silkscreen", "soldermask")` (`--inside`) takes them out where one module is most of the file. A file
+and stay; `inside=("silkscreen", "soldermask")` (`--inside`) takes them out where one module is most of the file. For a
+file that is one part's model and not a board, say `films=()` (`--films ''`): it may be such a module itself. A file
 it does not fully understand (two DATA sections, an ANCHOR section, an entity defined twice, a statement it can't tell
 from the next) raises `NotSlimmed`; the result is read again and compared before it is handed over.
 
