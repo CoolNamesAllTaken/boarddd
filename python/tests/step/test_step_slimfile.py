@@ -478,7 +478,7 @@ def test_the_process_is_stopped_at_its_limits(tmp_path):
     with pytest.raises(TooBig, match="more than 1 MB"):
         run(FILMED, target, unpacked_mb=1)
     with pytest.raises(NotSlimmed):
-        run(FILMED, target, memory_mb=150)
+        run(FILMED, target, memory_mb=40)  # less than Python and numpy take by themselves
     with pytest.raises(TooBig, match="longer than"):
         run(FILMED, target, seconds=0.05)
     (tmp_path / "bad.step").write_text("hello")
