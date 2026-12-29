@@ -194,7 +194,7 @@ def test_another_unit_is_seen(slim, tmp_path):
 def _assembly(path, *parts) -> None:
     """
     An assembly as OpenCascade writes it. Its parts: (product, name of the instance or None, what, x), where
-    what is the size of a box, or a list of parts again.
+    what is the size of a box, a shape, or a list of parts again.
     """
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
     from OCP.gp import gp_Trsf, gp_Vec
@@ -213,7 +213,8 @@ def _assembly(path, *parts) -> None:
             if isinstance(what, list):
                 label = build(product, what)
             else:
-                label = document.shapes.AddShape(BRepPrimAPI_MakeBox(*what).Shape(), False)
+                shape = BRepPrimAPI_MakeBox(*what).Shape() if isinstance(what, tuple) else what
+                label = document.shapes.AddShape(shape, False)
                 TDataStd_Name.Set_s(label, TCollection_ExtendedString(product))
             place = gp_Trsf()
             place.SetTranslation(gp_Vec(x, 0, 0))
@@ -254,6 +255,47 @@ def test_the_films_of_a_module_are_compared_like_the_rest_of_it(tmp_path):
     found = compare(before, other, inside=("pads",), workers=1)
     assert found["same"] and len(found["left_out"]) == 2 and found["faces"] == 12
     assert not compare(before, other, inside=("silkscreen",), workers=1)["same"]
+
+
+def test_a_module_called_as_the_board_is_no_false_alarm(tmp_path):
+    """Both have a `main_pad`: the board's goes, the module's stays, and one is not taken for the other."""
+    board = [("main_PCB", None, (50, 40, 1.6), 0), ("main_pad", None, (3, 3, 0.1), 5)]
+    module = [("main_PCB", None, (9, 8, 0.8), 0), ("main_pad", None, (1, 1, 0.1), 2)]
+    before, after, other = (tmp_path / f"{n}.step" for n in ("before", "after", "other"))
+    _assembly(before, *board, ("mod 1", "IC1", module, 10))
+    assert slim_file(before, after).dropped == ["main_pad"]
+    found = compare(before, after, workers=1)
+    assert found["same"] and found["faces"] == 18 and len(found["left_out"]) == 1, found
+
+    _assembly(other, board[0], ("mod 1", "IC1", module[:1], 10))  # the module's gone as well
+    found = compare(before, other, workers=1)
+    assert not found["same"] and "IC1" in found["missing"][0]
+
+
+def _wire(*corners):
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire
+    from OCP.gp import gp_Pnt
+
+    wire = BRepBuilderAPI_MakeWire()
+    for start, end in zip(corners, corners[1:], strict=False):
+        wire.Add(BRepBuilderAPI_MakeEdge(gp_Pnt(*start), gp_Pnt(*end)).Edge())
+    return wire.Wire()
+
+
+def test_a_part_of_wires_is_compared_by_its_edges(tmp_path):
+    before, after, other = (tmp_path / f"{n}.step" for n in ("before", "after", "other"))
+    chip = ("chip", "U1", (3, 2, 1), 0)
+    _assembly(before, chip, ("antenna", "ANT1", _wire((0, 0, 0), (5, 0, 0), (5, 5, 0)), 9))
+    slim_file(before, after)
+    found = compare(before, after, workers=1)
+    assert found["same"] and found["models"] == 2 and found["empty"] == []
+
+    longer = _wire((0, 0, 0), (6, 0, 0), (6, 5, 0))
+    turned = _wire((0, 0, 0), (0, 5, 0), (5, 5, 0))  # as long, in the same box, the other way round
+    for wire in (longer, turned):
+        _assembly(other, chip, ("antenna", "ANT1", wire, 9))
+        found = compare(before, other, workers=1)
+        assert not found["same"] and [d["name"] for d in found["differing"]] == ["antenna"]
 
 
 def test_a_gap_pad_is_no_film(tmp_path):

@@ -574,6 +574,14 @@ def test_the_process_is_stopped_at_its_limits(tmp_path):
     assert not target.exists()
 
 
+def test_a_target_nobody_can_write_to_is_refused_like_the_rest(tmp_path):
+    with pytest.raises(NotSlimmed, match="cannot write"):
+        run(TINY, tmp_path / "nowhere" / "out.step")
+    with pytest.raises(NotSlimmed):
+        run(tmp_path / "missing.step", tmp_path / "out.step")
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_a_report_is_short_whatever_the_file_calls_its_parts(tmp_path):
     name = "x" * 1_000_000
     text = DRESSED.replace("board_", name + "_").replace("C_0402", name)

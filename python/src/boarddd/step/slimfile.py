@@ -758,8 +758,12 @@ def run(
     """
     target = Path(target)
     # The child works in a folder of ours: stopped at a limit it cannot tidy up after itself.
-    with tempfile.TemporaryDirectory(prefix=".slim-", dir=target.resolve().parent) as folder:
-        made = Path(folder) / target.name
+    try:
+        folder = tempfile.TemporaryDirectory(prefix=".slim-", dir=target.resolve().parent)
+    except OSError as error:
+        raise NotSlimmed(f"cannot write beside the target: {error.strerror or error}") from error
+    with folder:
+        made = Path(folder.name) / target.name
         command = [sys.executable, "-m", __name__, str(source), str(made), "--memory-mb", str(int(memory_mb))]
         command += ["--unpacked-mb", str(int(unpacked_mb)), "--seconds", str(int(seconds) + 1)]
         command += ["--films", ",".join(films), "--inside", ",".join(inside)]

@@ -12,7 +12,8 @@ would, and what it makes of them is compared.
   out. Films inside a part are the part's: they are compared like anything else, and one that is gone
   is missing, unless `inside` (`--inside silkscreen,soldermask`) says that it was taken out on purpose.
 * **Every model** and the board body: solids, faces, edges and vertices, faces of each surface type,
-  volume, area and bounding box from the exact B-rep.
+  volume, area, length of the edges and their middle, and bounding box from the exact B-rep. A part
+  made of wires is compared by its edges; a model with nothing in it is named as not compared.
 * **Every surface and colour**: both are tessellated alike (`boarddd.step.glb`'s full level of
   detail) and compared triangle by triangle within each colour; the largest distance between
   corresponding points is reported. The tessellation follows the exact surfaces, so equal
@@ -65,6 +66,22 @@ def _count(shape, kind) -> int:
     return found.Extent()
 
 
+def _wires(shape) -> dict | None:
+    """What there is to say of a shape's edges: how long they are, where their middle is, their box."""
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+
+    from .measure import bbox
+
+    box = bbox(shape)
+    if box is None:
+        return None
+    lines = GProp_GProps()
+    BRepGProp.LinearProperties_s(shape, lines)
+    middle = lines.CentreOfMass()
+    return {"length": lines.Mass(), "middle": [middle.X(), middle.Y(), middle.Z()], "box": [*box[0], *box[1]]}
+
+
 def model(document) -> dict:
     """One product (an `occ.Doc` with nothing else in it) as numbers and as triangles by colour."""
     from OCP.TopAbs import TopAbs_EDGE, TopAbs_VERTEX
@@ -75,23 +92,24 @@ def model(document) -> dict:
     shapes = [occ.shape_of(label) for label in occ.free_shapes(document)]
     numbers = []
     for shape in shapes:
-        found = None if shape is None or shape.IsNull() else measure(shape)
-        if found is None:  # no faces in it
+        wires = None if shape is None or shape.IsNull() else _wires(shape)
+        if wires is None:  # nothing in it
             continue
+        found = measure(shape)
         numbers.append(
             {
-                "solids": found.solids,
-                "faces": found.faces,
-                "face_types": found.face_types,
+                "solids": found.solids if found else 0,
+                "faces": found.faces if found else 0,
+                "face_types": found.face_types if found else {},
                 "edges": _count(shape, TopAbs_EDGE),
                 "vertices": _count(shape, TopAbs_VERTEX),
-                "volume": found.volume,
-                "area": found.area,
-                "box": [*found.bbox_min, *found.bbox_max],
+                "volume": found.volume if found else 0.0,
+                "area": found.area if found else 0.0,
+                **wires,
             }
         )
-    if not numbers:
-        return {"shapes": [], "meshes": []}
+    if not any(each["faces"] for each in numbers):  # an antenna of wires: there is nothing to tessellate
+        return {"shapes": numbers, "meshes": []}
     fine = min(glb.LODS, key=lambda lod: lod.linear)
     meshes = [(tuple(color), points, triangles) for color, points, _n, triangles in glb._mesh_doc(document, fine)]
     return {"shapes": numbers, "meshes": meshes}
@@ -113,16 +131,24 @@ def _own_colors(label) -> list:
     return found
 
 
-def _film_names(path: str) -> set[str]:
-    """What the films in a file are called, its board's own and those inside parts."""
-    found = stepindex.structure(stepindex.Index(Path(path).read_bytes()), styles=False)
-    films = films_in(found)
-    return {found.names.get(o.child, "") for o in found.occurrences if o.id in films}
+#: A film for the comparison: whether it is one of the board's own, and what it is called. A module may be
+#: called as the board is, and its films then as the board's.
+_Film = tuple[bool, str]
 
 
-def _read(task: tuple[str, frozenset[str]]) -> dict:
+def _films(found: stepindex.Structure) -> dict[int, _Film]:
+    """The films in a file's text, its board's own and those inside parts, by their occurrence."""
+    films, root = films_in(found), stepindex.board_root(found)
+    return {o.id: (o.parent == root, found.names.get(o.child, "")) for o in found.occurrences if o.id in films}
+
+
+def _film_names(path: str) -> set[_Film]:
+    return set(_films(stepindex.structure(stepindex.Index(Path(path).read_bytes()), styles=False)).values())
+
+
+def _read(task: tuple[str, frozenset[_Film]]) -> dict:
     """
-    A file read whole, but for the films called as in `skipped`, which the other file does not have:
+    A file read whole, but for the films in `skipped`, which the other file does not have:
     {"instances": [(path of names, model's name, placement, colours, key of its model, film)],
     "models": {key: `model`}, "faces": in the text, "read": of those, by OpenCascade}.
     `film`: None, or its kind and whether it is one of the board's own.
@@ -149,7 +175,7 @@ def _read(task: tuple[str, frozenset[str]]) -> dict:
             key = occ.label_entry(product)
             shape = occ.shape_of(product)
             faces[key] = 0 if shape is None or shape.IsNull() else _count(shape, TopAbs_FACE)
-            if key not in models and not (film and occ.label_name(product) in skipped):
+            if key not in models and not (film and (film[1], occ.label_name(product)) in skipped):
                 alone = occ.new_doc()
                 XCAFDoc_Editor.Extract_s(product, alone.shapes.Label(), False)
                 models[key] = model(alone)
@@ -172,12 +198,11 @@ def _read(task: tuple[str, frozenset[str]]) -> dict:
     }
 
 
-def _faces(path: str, skipped: frozenset[str]) -> int:
-    """The faces in a file's text, without those that only the films called as in `skipped` have."""
+def _faces(path: str, skipped: frozenset[_Film]) -> int:
+    """The faces in a file's text, without those that only the films in `skipped` have."""
     index = stepindex.Index(Path(path).read_bytes())
     found = stepindex.structure(index, styles=False)
-    all_films = films_in(found)
-    films = {o.id for o in found.occurrences if o.id in all_films and found.names.get(o.child, "") in skipped}
+    films = {identifier for identifier, film in _films(found).items() if film in skipped}
     other = {o.child for o in found.occurrences if o.id not in films}
     reached = np.zeros(len(index), dtype=bool)
     for product in {o.child for o in found.occurrences if o.id in films} - other:
@@ -199,12 +224,13 @@ def _differences(name: str, one: dict, two: dict) -> dict:
         for what in ("solids", "faces", "face_types", "edges", "vertices"):
             if old[what] != new[what]:
                 differences.append(f"{what}: {old[what]}, then {new[what]}")
-        for what in ("volume", "area"):
+        for what in ("volume", "area", "length"):
             if abs(old[what] - new[what]) > RELATIVE * max(abs(old[what]), 1.0):
                 differences.append(f"{what}: {old[what]!r}, then {new[what]!r}")
-        off = max(abs(a - b) for a, b in zip(old["box"], new["box"], strict=True))
-        if off > MILLIMETRES:
-            differences.append(f"bounding box off by {off} mm")
+        for what, said in (("box", "bounding box"), ("middle", "middle of its edges")):
+            off = max(abs(a - b) for a, b in zip(old[what], new[what], strict=True))
+            if off > MILLIMETRES:
+                differences.append(f"{said} off by {off} mm")
     distance, triangles = 0.0, 0
     if [m[0] for m in one["meshes"]] != [m[0] for m in two["meshes"]]:
         differences.append("the colours differ")
@@ -225,6 +251,7 @@ def _differences(name: str, one: dict, two: dict) -> dict:
         "triangles": triangles,
         "faces": sum(s["faces"] for s in one["shapes"]),
         "solids": sum(s["solids"] for s in one["shapes"]),
+        "empty": not one["shapes"] and not two["shapes"],
     }
 
 
@@ -233,7 +260,7 @@ def compare(
 ) -> dict:
     """
     {"same": bool, "parts", "models", "left_out", "missing", "new", "moved", "recoloured", "differing",
-    "distance_mm", "unseen_faces", "lost_faces", ...}: see the module's text. `left_out`: films that
+    "distance_mm", "unseen_faces", "lost_faces", "empty", ...}: see the module's text. `left_out`: films that
     `after` does not have, the board's own and, of the kinds named in `inside`, those inside parts. With
     `workers` above 1 each file is read in a process of its own.
     """
@@ -302,6 +329,7 @@ def compare(
         "moved": moved,
         "recoloured": recoloured,
         "differing": differing,
+        "empty": [found["name"] for found in models if found["empty"]],
         "seconds": round(time.perf_counter() - started, 1),
     }
 
@@ -335,6 +363,8 @@ def _main(argv: list[str] | None = None) -> int:
         print(f"  the first file has {found['lost_faces']} faces more than the second, films not counted")
     if found["unseen_faces"]:
         print(f"  OpenCascade did not read {found['unseen_faces']} faces of the files: not compared")
+    if found["empty"]:
+        print(f"  not compared, OpenCascade finds nothing in them: {', '.join(found['empty'][:20])}")
     for what in ("missing", "new", "moved", "recoloured"):
         for name in found[what][:20]:
             print(f"  {what}: {name}")
