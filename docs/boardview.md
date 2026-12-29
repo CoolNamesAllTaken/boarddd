@@ -183,6 +183,7 @@ whole file with that link.
 
 Colors are CSS variables on `.bdv` (`--bdv-bg`, `--bdv-card`, `--bdv-fg`, `--bdv-muted`, `--bdv-line`, `--bdv-accent`,
 `--bdv-mark`, `--bdv-pin`, ...); light at first, dark by the system or `data-theme="dark"` on the viewer or above it.
+Pin 1's dots in 3D have `--bdv-pin` as well; a page that changes it later calls `view.setTheme()`.
 `links: (item) => [{ label, href }]` puts links on a part's or a net's card, `facts: (item) => [{ label, text }]` lines;
 `view.refresh()` asks both again. Under a policy without inline styles:
 `injectCss: false`, with `BOARD_VIEW_CSS` and view2d's `STAGE_CSS` in the page's stylesheet.
