@@ -7,7 +7,7 @@ An exported board is big for two reasons, and neither is the shape of its parts 
 exports of 5 to 62 MB):
 
 * **The board's films.** Pads, silkscreen, solder mask, tracks, zones and vias, each a body of its
-  own: a fifth to seven tenths of the file. A viewer that draws the board from its Gerbers or its
+  own beside the board's (`<board>_pad` by `<board>_PCB`): a fifth to seven tenths of the file. A viewer that draws the board from its Gerbers or its
   board file needs none of them. The board body itself (`<board>_PCB`: outline, holes, thickness) is
   under one percent, so it stays as it is, and with it the board's plane, outline and offset.
 * **The same geometry written again and again.** OpenCascade writes a point, a direction, an axis or
@@ -24,7 +24,8 @@ What is stored once, precisely: geometry that is a value (points, directions, ve
 curves, surfaces) and the colour chains, and only where everything that refers to it takes it as a
 value: an edge its curve, a face its surface, a styled item its style. A placement an assembly uses,
 a curve or point that is an item of a shape, a geometry with a colour of its own and a surface that
-has parameter curves are left alone, because readers tell those apart by which entity they are.
+has parameter curves are left alone, because readers tell those apart by which entity they are. So is all
+geometry of a file that measures in more than one unit: the same text is not the same circle there.
 
 Films inside a part (a module whose model is itself an exported board) belong to the part, and stay.
 `inside=("silkscreen", "soldermask")` takes those out too, for files where one module is most of what
@@ -73,9 +74,12 @@ __all__ = ["FILMS", "NotSlimmed", "TooBig", "Report", "slim_file", "unpack", "ru
 
 #: The board's films, by what KiCad calls the product: `<board>_pad`, `<board>_silkscreen`, ...
 FILMS = ("pads", "silkscreen", "soldermask", "copper", "tracks", "zones", "vias")
-_FILM = re.compile(r"_(pad|silkscreen|soldermask|copper|track|zone|via)s?$", re.I)
+_FILM = re.compile(r"(.*)_(pad|silkscreen|soldermask|copper|track|zone|via)s?", re.I | re.S)
 _FILM_KIND = {"pad": "pads", "track": "tracks", "zone": "zones", "via": "vias"}
-#: What KiCad calls the instance of one of the board's own bodies: an OpenCascade label, never a designator.
+#: What the board itself is called beside them: its outline, holes and thickness.
+_BOARD = "_PCB"
+#: What an instance without a name of its own is called: an OpenCascade label, never a designator. KiCad's
+#: films and board body are such, and so is any unnamed instance of another program's.
 _LABEL = re.compile(r"^=>\[?\d")
 
 #: Geometry that is only a value: two that say the same are the same.
@@ -123,6 +127,8 @@ class Report:
     entities: int = 0
     #: Entities that said the same as another one, and are stored once now.
     repeats: int = 0
+    #: The file measures in more than one unit: its geometry is as it was, not stored once.
+    mixed_units: bool = False
     #: What was taken out: kind of film -> bytes, the board's own and those inside parts.
     films: dict[str, int] = field(default_factory=dict)
     films_inside: dict[str, int] = field(default_factory=dict)
@@ -205,6 +211,19 @@ def _mapped(path: str | os.PathLike):
     return data
 
 
+def _statements(data, begin: int, end: int) -> int:
+    """How many ';' there are outside strings in data[begin:end]; -1 when a string never ends."""
+    raw = np.frombuffer(data, dtype=np.uint8)
+    ended, quotes = 0, 0
+    for low in range(begin, end, stepindex.SCAN_BYTES):
+        part = raw[low : min(low + stepindex.SCAN_BYTES, end)]
+        marks = np.flatnonzero(part == ord("'"))
+        at = np.flatnonzero(part == ord(";"))
+        ended += int(((np.searchsorted(marks, at) + quotes) % 2 == 0).sum())
+        quotes += len(marks)
+    return -1 if quotes % 2 else ended
+
+
 def _index(path: str | os.PathLike) -> stepindex.Index:
     """The file's index, once it is sure that the index is the whole of the file."""
     data = _mapped(path)
@@ -223,6 +242,10 @@ def _index(path: str | os.PathLike) -> stepindex.Index:
     ordered = index.ids if index.order is None else index.ids[index.order]
     if np.any(ordered[1:] == ordered[:-1]):
         raise NotSlimmed("the STEP file defines an entity twice")
+    # The index looks a few blanks far for where an entity starts. One it has missed would be lost with whatever
+    # hangs on it, so each ';' has to end an entity it knows.
+    if _statements(data, begin + 5, end) != len(index):
+        raise NotSlimmed("the STEP file has text that does not read as one entity after the other")
     return index
 
 
@@ -305,12 +328,32 @@ def _pieces(chunk: bytes) -> list[bytes]:
 # ─── Taking the films out ────────────────────────────────────────────────────
 
 
-def _film(name: str) -> str | None:
-    match = _FILM.search(name.strip())
-    if not match:
-        return None
-    kind = match.group(1).lower()
-    return _FILM_KIND.get(kind, kind)
+def films_among(siblings: list[tuple[str, str]]) -> list[str | None]:
+    """
+    For the instances under one parent, as (instance name, product name): which kind of film each is, or None.
+
+    A film is an unnamed instance of `<board>_pad`, `<board>_silkscreen` and so on beside an unnamed instance of
+    `<board>_PCB`, the same board's body. By its name alone a `gap_pad` or a `front_silkscreen` in some other
+    assembly would be one too.
+    """
+    boards = {product[: -len(_BOARD)] for name, product in siblings if product.endswith(_BOARD) and _LABEL.match(name)}
+    found: list[str | None] = []
+    for name, product in siblings:
+        match = _FILM.fullmatch(product) if boards and _LABEL.match(name) else None
+        kind = match.group(2).lower() if match and match.group(1) in boards else None
+        found.append(_FILM_KIND.get(kind, kind) if kind else None)
+    return found
+
+
+def films_in(found: stepindex.Structure) -> dict[int, str]:
+    """The occurrences (ids) of a file that are films, with their kind: the board's own and those inside parts."""
+    films = {}
+    for siblings in found.children.values():
+        kinds = films_among([(o.name, found.names.get(o.child, "")) for o in siblings])
+        for occurrence, kind in zip(siblings, kinds, strict=True):
+            if kind and not found.children.get(occurrence.child):
+                films[occurrence.id] = kind
+    return films
 
 
 def _owners(index: stepindex.Index) -> np.ndarray:
@@ -414,12 +457,43 @@ def _targets(index: stepindex.Index, position: int) -> np.ndarray:
 # ─── The same thing once ─────────────────────────────────────────────────────
 
 
-def _stored_once(index: stepindex.Index, codes: np.ndarray, alive: np.ndarray, rewritten: dict) -> np.ndarray:
+def _units_differ(index: stepindex.Index) -> bool:
+    """
+    Whether the file's shapes are measured in different units of length or angle: 'a circle of radius 1' then says
+    one thing in one context and another in the next, and the same text is not the same circle.
+    """
+
+    def meaning(identifier: int, above: tuple = ()) -> str:
+        if identifier in above or len(above) > 8:
+            return "?"
+        pieces = _pieces(index.entity(identifier)[1].encode("latin-1") + b";")
+        inner = [meaning(i, above + (identifier,)) for i in index.refs(identifier)]
+        return "#".join(piece.decode("latin-1") for piece in pieces) + "(" + "|".join(inner) + ")"
+
+    name = "GLOBAL_UNIT_ASSIGNED_CONTEXT"
+    said: dict[str, set[str]] = {"LENGTH_UNIT": set(), "PLANE_ANGLE_UNIT": set()}
+    known: set[int] = set()
+    for context in index.of_type(name) + index.complex_containing(name):
+        for unit in index.refs(context):
+            if unit in known:
+                continue
+            known.add(unit)
+            text = index.entity(unit)[1]
+            for kind, meanings in said.items():
+                if re.search(rf"\b{kind}\b", text):
+                    meanings.add(meaning(unit))
+    return any(len(meanings) > 1 for meanings in said.values())
+
+
+def _stored_once(
+    index: stepindex.Index, codes: np.ndarray, alive: np.ndarray, rewritten: dict, *, one_unit: bool = True
+) -> np.ndarray:
     """
     For each entity the one that stands for it: itself, or the first that says the same.
 
     From the leaves up: points and directions are compared by their text, what is built on them by
-    its text and by which entities stand for those it refers to. Compared by a 128-bit digest.
+    its text and by which entities stand for those it refers to. Compared by a 128-bit digest. Without
+    `one_unit` only the colour chains: see `_units_differ`.
     """
     size = len(index)
     stands = np.arange(size, dtype=np.int32)
@@ -429,7 +503,7 @@ def _stored_once(index: stepindex.Index, codes: np.ndarray, alive: np.ndarray, r
     owner, target = owner[living], target[living]
     other_use = geometry[target] & ~_is(codes, GEOMETRY_USERS)[owner]
     other_use |= style[target] & ~_is(codes, STYLE + STYLED)[owner]
-    waiting = alive & (geometry | style)
+    waiting = alive & (geometry | style) if one_unit else alive & style
     waiting[target[other_use]] = False
     waiting[list(rewritten)] = False
     inner = waiting[owner] & waiting[target]
@@ -541,9 +615,21 @@ def _check(path, found, kept, codes, order, names, rewritten) -> None:
 # ─── The whole of it ─────────────────────────────────────────────────────────
 
 
-def _parts(found: stepindex.Structure, root: int | None) -> list[stepindex.Occurrence]:
+def _parts(found: stepindex.Structure, root: int | None, films: dict[int, str]) -> list[stepindex.Occurrence]:
     """The instances on the board that are parts, not bodies of the board itself."""
-    return [o for o in found.children.get(root, []) if not _LABEL.match(o.name)]
+
+    def body(occurrence):
+        return _LABEL.match(occurrence.name) and found.names.get(occurrence.child, "").endswith(_BOARD)
+
+    return [o for o in found.children.get(root, []) if o.id not in films and not body(o)]
+
+
+#: Names in a report are for people; a file can hold one of any length, and any number of them.
+_NAME, _NAMES = 120, 50
+
+
+def _short(name: str) -> str:
+    return name if len(name) <= _NAME else name[: _NAME - 1] + "\u2026"
 
 
 def _weights(found: stepindex.Structure, products: list[int], alive: np.ndarray) -> dict[int, int]:
@@ -592,10 +678,10 @@ def slim_file(
         codes = _kinds(index)
         found = stepindex.structure(index, styles=False)
         root = stepindex.board_root(found)
-        gone, board = [], []
+        gone, board, films_here = [], [], films_in(found)
         for occurrence in found.occurrences:
-            kind = _film(found.names.get(occurrence.child, ""))
-            if kind is None or not _LABEL.match(occurrence.name) or found.children.get(occurrence.child):
+            kind = films_here.get(occurrence.id)
+            if kind is None:
                 continue
             own = occurrence.parent == root
             if kind in (films if own else inside):
@@ -606,7 +692,7 @@ def slim_file(
         for occurrence, (kind, own) in zip(gone, board, strict=True):
             into = report.films if own else report.films_inside
             into[kind] = into.get(kind, 0) + weights.pop(occurrence.child, 0)
-        report.dropped = list(dict.fromkeys(found.names.get(o.child, "") for o in gone))
+        report.dropped = list(dict.fromkeys(_short(found.names.get(o.child, "")) for o in gone))[:_NAMES]
 
         alive, rewritten = _take_out(found, codes, gone)
         leaving = {id(occurrence) for occurrence in gone}
@@ -615,18 +701,19 @@ def slim_file(
         if not all(alive[index.position(i)] for i in needed if index.position(i) is not None):
             raise NotSlimmed("taking the board's films out would have taken a part with them")
 
-        parts = _parts(found, root)
+        parts = _parts(found, root, films_here)
         uses: dict[int, int] = {}
         for occurrence in parts:
             uses[occurrence.child] = uses.get(occurrence.child, 0) + 1
         report.parts, report.models = len(parts), len(uses)
         weights = _weights(found, list(uses), alive)
         report.heaviest = [
-            {"name": found.names.get(product, ""), "uses": uses[product], "bytes": weight}
+            {"name": _short(found.names.get(product, "")), "uses": uses[product], "bytes": weight}
             for product, weight in sorted(weights.items(), key=lambda item: -item[1])[:8]
         ]
 
-        stands = _stored_once(index, codes, alive, rewritten)
+        report.mixed_units = _units_differ(index)
+        stands = _stored_once(index, codes, alive, rewritten, one_unit=not report.mixed_units)
         order = np.flatnonzero(alive & (stands == np.arange(len(index))))
         names = np.zeros(len(index), dtype=np.int32)
         names[order] = np.arange(1, len(order) + 1)
@@ -669,9 +756,19 @@ def run(
     on a file of at most `unpacked_mb` of STEP text: for files from outside. Raises `NotSlimmed` (or
     `TooBig`) when it did not work out, whatever the reason; `target` is written only when it did.
     """
-    command = [sys.executable, "-m", __name__, str(source), str(target), "--memory-mb", str(int(memory_mb))]
-    command += ["--unpacked-mb", str(int(unpacked_mb)), "--seconds", str(int(seconds) + 1)]
-    command += ["--films", ",".join(films), "--inside", ",".join(inside)]
+    target = Path(target)
+    # The child works in a folder of ours: stopped at a limit it cannot tidy up after itself.
+    with tempfile.TemporaryDirectory(prefix=".slim-", dir=target.resolve().parent) as folder:
+        made = Path(folder) / target.name
+        command = [sys.executable, "-m", __name__, str(source), str(made), "--memory-mb", str(int(memory_mb))]
+        command += ["--unpacked-mb", str(int(unpacked_mb)), "--seconds", str(int(seconds) + 1)]
+        command += ["--films", ",".join(films), "--inside", ",".join(inside)]
+        report = _child(command, seconds)
+        os.replace(made, target)
+    return report
+
+
+def _child(command: list[str], seconds: float) -> Report:
     environment = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
     try:
         done = subprocess.run(command, capture_output=True, timeout=seconds, env=environment, stdin=subprocess.DEVNULL)

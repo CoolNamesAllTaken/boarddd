@@ -91,7 +91,7 @@ report.before, report.after, report.target_bytes, report.parts, report.models, r
 What makes an exported board big is hardly ever the shape of its parts:
 
 - **the board's own films**, each a body: pads, silkscreen, solder mask, tracks, zones, vias (KiCad: `<board>_pad`
-  and so on). They go. The board body (`<board>_PCB`: outline, holes, thickness) is under one percent of the
+  and so on, unnamed instances beside `<board>_PCB`; a `gap_pad` in some other assembly is a part). They go. The board body (`<board>_PCB`: outline, holes, thickness) is under one percent of the
   file and stays as it is, so the board's plane, outline and offset are found as before;
 - **the same point, direction, axis, plane or colour written again at every use.** It is stored once and referred to.
 
@@ -110,9 +110,15 @@ and 60 MB come to about 19 MB, 3.5 to 4 MB gzipped, in 10 to 20 seconds and 0.3 
 
 What it won't do unasked: a module whose model is itself an exported board has films of its own. They belong to the part,
 and stay; `inside=("silkscreen", "soldermask")` (`--inside`) takes them out where one module is most of the file. For a
-file that is one part's model and not a board, say `films=()` (`--films ''`): it may be such a module itself. A file
-it does not fully understand (two DATA sections, an ANCHOR section, an entity defined twice, a statement it can't tell
-from the next) raises `NotSlimmed`; the result is read again and compared before it is handed over.
+file that is one part's model and not a board, say `films=()` (`--films ''`): it may be such a module itself. In a
+file that measures in more than one unit of length or angle only colours are stored once (`report.mixed_units`): the
+same text is not the same circle there. A file it does not fully understand (two DATA sections, an ANCHOR section, an
+entity defined twice, text that is not one entity after the other) raises `NotSlimmed`; the result is read again and
+compared before it is handed over. `run` works in a folder `.slim-*` beside the target and removes it, also when it
+stops the child at a limit.
+
+`slimcheck` has OpenCascade read both files whole, compares every instance, model, face, colour and triangle, and passes
+them only when every face in the text has been read and compared. A board with its copper in it takes minutes.
 
 A model's text `identity` changes with it (the geometry's fingerprints don't), so a slimmed board meets the `cache` as new
 once. `step.slim` stays what it was: films out of a text in memory, entity numbers kept, for the browser's kernel.

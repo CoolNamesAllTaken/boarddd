@@ -1,27 +1,26 @@
 """
 Proof that a slimmed STEP file still holds every part as it was.
 
-    python -m boarddd.step.slimcheck board.step board.step.gz [--workers 3] [--json]
+    python -m boarddd.step.slimcheck board.step board.step.gz [--json]
 
 `boarddd.step.slimfile` checks what it wrote by reading it again as text. This is the other, slower
-proof, which takes nothing from it on trust: OpenCascade reads every model of both files, one at a
-time, and what it makes of them is compared.
+proof, which takes nothing from it on trust: OpenCascade reads both files whole, as any other program
+would, and what it makes of them is compared.
 
-* **Every instance** on the board: designator, model name and placement, exactly; the instances
-  inside a part too. Missing and new ones are named. The board's own films are counted as left out.
-* **Every model** used by one of them, and the board body: solids, faces, edges and vertices, faces
-  of each surface type, volume, area and bounding box from the exact B-rep.
+* **Every instance**, at every level: its name, its model's name, where it is and a colour of its own,
+  exactly. Missing and new ones are named. The board's films that are gone are listed as left out.
+* **Every model** and the board body: solids, faces, edges and vertices, faces of each surface type,
+  volume, area and bounding box from the exact B-rep.
 * **Every surface and colour**: both are tessellated alike (`boarddd.step.glb`'s full level of
   detail) and compared triangle by triangle within each colour; the largest distance between
   corresponding points is reported. The tessellation follows the exact surfaces, so equal
   surfaces give equal triangles, and a picture drawn from either file is the same picture.
+* **Every face counted**: the texts must hold equally many outside the films, and OpenCascade must
+  have made as many of them, in both files. What it could not read, nobody has compared: then the
+  files do not pass, however alike the rest is.
 
-Models are cut out of the text and read alone, so tracks and zones are never handed to OpenCascade.
-Where that does not reach every face of the slimmed file (some exporters tie a shape to its product
-by a relationship the cutting does not follow), both files are read whole instead. A check that has not
-seen every face says so and does not pass.
-
-Exit code 0 when all of it agrees, 1 when anything does not. Needs the `[step]` extra.
+Exit code 0 when all of it agrees, 1 when anything does not. Needs the `[step]` extra, and as much
+memory and time as OpenCascade takes for the original: minutes for a board with its copper in it.
 """
 
 from __future__ import annotations
@@ -43,12 +42,16 @@ require(__name__)
 import numpy as np  # noqa: E402
 
 from . import index as stepindex  # noqa: E402
-from .slimfile import _LABEL, _film, unpack  # noqa: E402
+from .slimfile import _BOARD, _LABEL, films_among, films_in, unpack  # noqa: E402
 
 __all__ = ["compare", "model"]
 
 #: What counts as equal: a share of the volume or area, and millimetres.
 RELATIVE, MILLIMETRES = 1e-9, 1e-6
+_DEPTH = 32
+
+
+# ─── One file ────────────────────────────────────────────────────────────────
 
 
 def _count(shape, kind) -> int:
@@ -92,12 +95,85 @@ def model(document) -> dict:
     return {"shapes": numbers, "meshes": meshes}
 
 
-def _pair(task: tuple[str, bytes, bytes]) -> dict:
-    """`_differences` of a model cut out of both files."""
+def _own_colors(label) -> list:
+    """The colours given to this instance itself, over what its model has."""
+    from OCP.Quantity import Quantity_ColorRGBA
+    from OCP.XCAFDoc import XCAFDoc_ColorTool, XCAFDoc_ColorType
+
+    found = []
+    for kind in (XCAFDoc_ColorType.XCAFDoc_ColorGen, XCAFDoc_ColorType.XCAFDoc_ColorSurf):
+        color = Quantity_ColorRGBA()
+        if XCAFDoc_ColorTool.GetColor_s(label, kind, color):
+            rgb = color.GetRGB()
+            found.append(tuple(round(v, 6) for v in (rgb.Red(), rgb.Green(), rgb.Blue(), color.Alpha())))
+        else:
+            found.append(None)
+    return found
+
+
+def _read(path: str) -> dict:
+    """
+    A file read whole: {"instances": [(path of names, model's name, placement, colours, key of its model, film)],
+    "models": {key: `model`}, "faces": in the text outside films, "read": of those, by OpenCascade}.
+    """
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.XCAFDoc import XCAFDoc_Editor
+
     from . import occ
 
-    name, before, after = task
-    return _differences(name, model(occ.read(before)), model(occ.read(after)))
+    document = occ.read(path)
+    instances, models, films, faces = [], {}, set(), {}
+
+    def name(label) -> str:
+        # An unnamed instance is called by its label in this document, another one in the next.
+        said = occ.label_name(label)
+        return "=>" if _LABEL.match(said) else said
+
+    def visit(label, names: tuple, placed, film: str | None, depth: int):
+        product = occ.referred(label)
+        inside = occ.components(product) if depth < _DEPTH else []
+        key = None
+        if not inside:
+            key = occ.label_entry(product)
+            shape = occ.shape_of(product)
+            faces[key] = 0 if shape is None or shape.IsNull() else _count(shape, TopAbs_FACE)
+            if film:
+                films.add(key)
+            elif key not in models:
+                alone = occ.new_doc()
+                XCAFDoc_Editor.Extract_s(product, alone.shapes.Label(), False)
+                models[key] = model(alone)
+        instances.append((names, occ.label_name(product), placed.tolist(), _own_colors(label), key, film))
+        kinds = films_among([(occ.label_name(i), occ.label_name(occ.referred(i))) for i in inside])
+        for instance, kind in zip(inside, kinds, strict=True):
+            film_here = kind if kind and not occ.components(occ.referred(instance)) else None
+            visit(instance, names + (name(instance),), placed @ occ.location_matrix(instance), film_here, depth + 1)
+
+    for label in occ.free_shapes(document):
+        visit(label, (), np.eye(4), None, 0)
+    return {
+        "instances": instances,
+        "models": models,
+        "faces": _faces(path),
+        "read": sum(count for key, count in faces.items() if key in models),
+    }
+
+
+def _faces(path: str) -> int:
+    """The faces in a file's text, without those that only its films have."""
+    index = stepindex.Index(Path(path).read_bytes())
+    found = stepindex.structure(index, styles=False)
+    films = films_in(found)
+    other = {o.child for o in found.occurrences if o.id not in films}
+    reached = np.zeros(len(index), dtype=bool)
+    for product in {o.child for o in found.occurrences if o.id in films} - other:
+        starts = [index.position(i) for i in stepindex._starts(found, product)]
+        index.walk_more([at for at in starts if at is not None], reached)
+    kinds = ("ADVANCED_FACE", "FACE_SURFACE", "CURVE_BOUNDED_SURFACE")
+    return sum(not reached[index.position(i)] for kind in kinds for i in index.of_type(kind))
+
+
+# ─── Two files ───────────────────────────────────────────────────────────────
 
 
 def _differences(name: str, one: dict, two: dict) -> dict:
@@ -138,147 +214,74 @@ def _differences(name: str, one: dict, two: dict) -> dict:
     }
 
 
-def _load(path, folder: Path, name: str) -> stepindex.Structure:
-    text = folder / name
-    unpack(path, text)
-    return stepindex.structure(stepindex.Index(text.read_bytes()))
-
-
-def _instances(found: stepindex.Structure) -> list[tuple]:
-    """Every occurrence at every level that is not a film: (path of names, model, placement, product)."""
-    rows, root = [], stepindex.board_root(found)
-    pending = [((), root, frozenset([root]))]
-    while pending:
-        path, parent, above = pending.pop()
-        for occurrence in found.children.get(parent, []):
-            product = found.names.get(occurrence.child, "")
-            rows.append((path + (occurrence.name,), product, occurrence.placement, occurrence.child))
-            if occurrence.child not in above:
-                pending.append((path + (occurrence.name,), occurrence.child, above | {occurrence.child}))
-    return rows
-
-
-def _leaves(path: Path) -> list[tuple]:
-    """A file read whole: (path of names, model, placement in the file, `model` of it) for every shape in it."""
-    from OCP.XCAFDoc import XCAFDoc_Editor
-
-    from . import occ
-
-    document, rows, known = occ.read(path), [], {}
-
-    def visit(label, names, placed, depth):
-        product = occ.referred(label)
-        inside = occ.components(product)
-        for instance in inside if depth < 32 else []:
-            visit(instance, names + (occ.label_name(instance),), placed @ occ.location_matrix(instance), depth + 1)
-        if inside:
-            return
-        key = occ.label_entry(product)
-        if key not in known:
-            alone = occ.new_doc()
-            XCAFDoc_Editor.Extract_s(product, alone.shapes.Label(), False)
-            known[key] = model(alone)
-        rows.append((names, occ.label_name(product), placed, known[key]))
-
-    for label in occ.free_shapes(document):
-        visit(label, (), np.eye(4), 0)
-    return rows
-
-
-def _whole(before: Path, after: Path) -> tuple[list[dict], list[str]]:
-    """(`_differences` of every distinct model, the instances that moved, are missing or new), both files read whole."""
-
-    def film(row):
-        return bool(row[0]) and _film(row[1]) and _LABEL.match(row[0][-1])
-
-    was, now = _leaves(before), _leaves(after)
-    if not any(film(row) for row in now):
-        was = [row for row in was if not film(row)]
-    models, wrong, seen = [], [], set()
-    if len(was) != len(now):
-        wrong.append(f"{len(was)} shapes in the file, then {len(now)}")
-    for old, new in zip(was, now, strict=False):
-        if old[:2] != new[:2] or not np.array_equal(old[2], new[2]):
-            wrong.append("/".join(old[0]) or old[1])
-        if (id(old[3]), id(new[3])) not in seen:
-            seen.add((id(old[3]), id(new[3])))
-            models.append(_differences(old[1], old[3], new[3]))
-    return models, wrong
-
-
-def compare(before: str | os.PathLike, after: str | os.PathLike, *, workers: int = 3) -> dict:
+def compare(before: str | os.PathLike, after: str | os.PathLike, *, workers: int = 2) -> dict:
     """
-    {"same": bool, "parts", "models", "left_out", "missing", "new", "moved", "differing", "distance", ...}:
-    see the module's text. Films of the board that `after` does not have are `left_out`, not `missing`.
+    {"same": bool, "parts", "models", "left_out", "missing", "new", "moved", "recoloured", "differing",
+    "distance_mm", "unseen_faces", "lost_faces", ...}: see the module's text. `left_out`: films of the
+    board that `after` does not have. With `workers` above 1 each file is read in a process of its own.
     """
     started = time.perf_counter()
     with tempfile.TemporaryDirectory() as folder:
-        return _compare(before, after, Path(folder), workers, started)
+        texts = [str(Path(folder) / name) for name in ("before.step", "after.step")]
+        for source, text in zip((before, after), texts, strict=True):
+            unpack(source, text)
+        if workers > 1:
+            with ProcessPoolExecutor(2, mp_context=multiprocessing.get_context("spawn")) as pool:
+                old, new = pool.map(_read, texts)
+        else:
+            old, new = map(_read, texts)
 
-
-def _compare(before, after, folder: Path, workers: int, started: float) -> dict:
-    old, new = _load(before, folder, "before.step"), _load(after, folder, "after.step")
-    was, now = _instances(old), _instances(new)
     # One name can stand several times under a parent: they are paired in the file's order.
     unpaired: dict[tuple, list] = {}
-    for row in now:
+    for row in new["instances"]:
         unpaired.setdefault(row[:2], []).append(row)
-    left_out, missing, moved, pairs, parts = [], [], [], {}, 0
-    for path, product, placement, child in was:
-        partners = unpaired.get((path, product))
+    left_out, missing, moved, recoloured, pairs, kept, parts = [], [], [], [], {}, 0, 0
+    for row in old["instances"]:
+        names, product, placement, colors, key, film = row
+        said = f"{'/'.join(names) or 'the file'} ({product})"
+        partners = unpaired.get((names, product))
         if not partners:
-            film = _film(product) and _LABEL.match(path[-1])
-            (left_out if film else missing).append(f"{'/'.join(path)} ({product})")
+            (left_out if film else missing).append(said)
             continue
         partner = partners.pop(0)
-        if not np.array_equal(placement, partner[2]):
-            moved.append("/".join(path))
-        if len(path) == 1:
-            pairs.setdefault((child, partner[3]), product)
-            parts += not _LABEL.match(path[0])
-    extra = [f"{'/'.join(path)} ({product})" for rows in unpaired.values() for path, product, _p, _c in rows]
-    if not was:  # no assembly: one product, compared whole
-        pairs = {(a, b): old.names.get(a, "") for a, b in zip(old.roots, new.roots, strict=False)}
-    # Every face of the slimmed file has to have been looked at, or this proves nothing.
-    index = new.index
-    unseen = np.zeros(len(index), dtype=bool)
-    unseen[[index.position(i) for kind in ("ADVANCED_FACE", "FACE_SURFACE") for i in index.of_type(kind)]] = True
-    there, inside = int(unseen.sum()), []
-    for _a, b in pairs:
-        members = stepindex._members(new, b)[0]
-        inside.append(int(np.isin(members, np.flatnonzero(unseen)).sum()) if len(members) else 0)
-        unseen[members] = False
-    tasks = ((name, stepindex.carve(old, a), stepindex.carve(new, b)) for (a, b), name in pairs.items())
-    if workers > 1 and len(pairs) > 1:
-        with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-            models = list(pool.map(_pair, tasks))
-    else:
-        models = [_pair(task) for task in tasks]
-    # In the text of a model, and then in what OpenCascade made of it.
-    missed = int(unseen.sum()) + sum(
-        max(0, faces - found["faces"]) for faces, found in zip(inside, models, strict=True)
-    )
-    read_whole = missed > 0
-    if read_whole:
-        models, wrong = _whole(folder / "before.step", folder / "after.step")
-        moved += [name for name in wrong if name not in moved]
-        missed = max(0, there - sum(found["faces"] for found in models))  # each distinct model once
+        if placement != partner[2]:
+            moved.append(said)
+        if colors != partner[3]:
+            recoloured.append(said)
+        if film:
+            continue
+        kept += bool(names)
+        parts += len(names) == 1 and not (names[0] == "=>" and product.endswith(_BOARD))
+        if (key is None) != (partner[4] is None):
+            missing.append(said)
+        elif key is not None:
+            pairs.setdefault((key, partner[4]), product)
+    extra = [f"{'/'.join(row[0]) or 'the file'} ({row[1]})" for rows in unpaired.values() for row in rows]
+    nothing = {"shapes": [], "meshes": []}
+    models = [
+        _differences(product, old["models"].get(a, nothing), new["models"].get(b, nothing))
+        for (a, b), product in pairs.items()
+    ]
     differing = [found for found in models if found["differences"]]
+    unseen = max(0, old["faces"] - old["read"]) + max(0, new["faces"] - new["read"])
+    lost = old["faces"] - new["faces"]
+    wrong = missing or extra or moved or recoloured or differing or unseen or lost
     return {
-        "same": not (missing or moved or extra or differing or missed) and bool(models) and there > 0,
+        "same": not wrong and any(found["faces"] for found in models),
         "parts": parts,
-        "instances": len(was) - len(left_out),
+        "instances": kept,
         "models": len(models),
         "solids": sum(found["solids"] for found in models),
         "faces": sum(found["faces"] for found in models),
         "triangles": sum(found["triangles"] for found in models),
         "distance_mm": max((found["distance"] for found in models), default=0.0),
-        "unseen_faces": missed,
-        "read_whole": read_whole,
+        "unseen_faces": unseen,
+        "lost_faces": lost,
         "left_out": left_out,
         "missing": missing,
         "new": extra,
         "moved": moved,
+        "recoloured": recoloured,
         "differing": differing,
         "seconds": round(time.perf_counter() - started, 1),
     }
@@ -288,10 +291,14 @@ def _main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m boarddd.step.slimcheck", description=__doc__.split("\n\n")[0])
     parser.add_argument("before")
     parser.add_argument("after")
-    parser.add_argument("--workers", type=int, default=3)
+    parser.add_argument("--workers", type=int, default=2, help="1: read one file after the other, for less memory")
     parser.add_argument("--json", action="store_true", help="the whole result as JSON")
     args = parser.parse_args(argv)
-    found = compare(args.before, args.after, workers=args.workers)
+    try:
+        found = compare(args.before, args.after, workers=args.workers)
+    except ValueError as error:  # not a STEP file, or one OpenCascade makes nothing of
+        print(f"NOT the same: {error}")
+        return 1
     if args.json:
         print(json.dumps(found, indent=1))
         return 0 if found["same"] else 1
@@ -301,9 +308,13 @@ def _main(argv: list[str] | None = None) -> int:
         f"{found['triangles']} triangles; largest distance {found['distance_mm']:g} mm; "
         f"{len(found['left_out'])} films left out; {found['seconds']} s"
     )
+    if not found["faces"]:
+        print("  there is no face in it: nothing was compared")
+    if found["lost_faces"]:
+        print(f"  the first file has {found['lost_faces']} faces more than the second, films not counted")
     if found["unseen_faces"]:
-        print(f"  {found['unseen_faces']} faces of the file were not looked at")
-    for what in ("missing", "new", "moved"):
+        print(f"  OpenCascade did not read {found['unseen_faces']} faces of the files: not compared")
+    for what in ("missing", "new", "moved", "recoloured"):
         for name in found[what][:20]:
             print(f"  {what}: {name}")
     for each in found["differing"][:20]:

@@ -144,18 +144,91 @@ def _related(text: str) -> str:
 
 
 def test_a_shape_tied_on_by_a_relationship_is_looked_at_too(slim, tmp_path):
-    """Cut out of the text such a model is empty, and 'the same' of nothing proves nothing: the files are read whole."""
+    """Cut out of the text such a model is empty, and 'the same' of nothing proves nothing."""
     before, after = tmp_path / "before.step", tmp_path / "after.step"
     before.write_text(_related(slim.read_text("latin-1")), "latin-1")
     slim_file(before, after)
     found = compare(before, after, workers=1)
-    assert found["read_whole"] and found["same"] and found["unseen_faces"] == 0, found
+    assert found["same"] and found["unseen_faces"] == found["lost_faces"] == 0, found
     assert found["faces"] == compare(slim, slim, workers=1)["faces"]
 
     points = re.findall(r"CARTESIAN_POINT\('',\(-0\.8,[^)]*\)\)", after.read_text("latin-1"))
     assert points, "a corner of the 1.6 mm resistor"
     after.write_text(after.read_text("latin-1").replace(points[0], points[0].replace("-0.8,", "-0.81,")), "latin-1")
     assert not compare(before, after, workers=1)["same"]
+
+
+def test_a_shape_that_lost_its_tie_is_seen(slim, tmp_path):
+    """Its product is there and empty: nothing to compare, and faces nobody has read."""
+    before, after = tmp_path / "before.step", tmp_path / "after.step"
+    text = _related(slim.read_text("latin-1"))
+    before.write_text(text, "latin-1")
+    after.write_text(re.sub(r"#\d+=SHAPE_REPRESENTATION_RELATIONSHIP\([^;]*;\n", "", text), "latin-1")
+    found = compare(before, after, workers=1)
+    assert not found["same"] and found["unseen_faces"] > 0 and found["differing"]
+
+
+def test_half_a_file_is_not_the_file(slim, tmp_path):
+    """Two boards in one file, and one of them gone."""
+    text = slim.read_text("latin-1")
+    head, rest = text.split("DATA;\n")
+    data, tail = rest.split("ENDSEC;")
+    other = re.sub(r"#(\d+)", lambda m: f"#{int(m.group(1)) + 1_000_000}", data)
+    both = tmp_path / "both.step"
+    both.write_text(head + "DATA;\n" + data + other + "ENDSEC;" + tail, "latin-1")
+    found = compare(both, slim, workers=1)
+    assert not found["same"] and found["missing"] and found["lost_faces"] == found["faces"]
+
+
+def test_another_unit_is_seen(slim, tmp_path):
+    """A part's millimetres turned into centimetres: every number in the text the same."""
+
+    def swell(text):
+        unit = re.findall(r"#\d+=\(LENGTH_UNIT\(\)NAMED_UNIT\(\*\)SI_UNIT\(\.MILLI\.,\.METRE\.\)\);", text)[-1]
+        return text.replace(unit, unit.replace(".MILLI.", ".CENTI."))
+
+    found = _changed(slim, tmp_path, swell)
+    assert not found["same"] and found["differing"]
+
+
+def _assembly(path, *parts) -> None:
+    """Boxes under one parent as OpenCascade writes them: (product, name of the instance or None, size, x)."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.gp import gp_Trsf, gp_Vec
+    from OCP.STEPCAFControl import STEPCAFControl_Writer
+    from OCP.STEPControl import STEPControl_AsIs
+    from OCP.TCollection import TCollection_ExtendedString
+    from OCP.TDataStd import TDataStd_Name
+    from OCP.TopLoc import TopLoc_Location
+
+    document = occ.new_doc()
+    root = document.shapes.NewShape()
+    TDataStd_Name.Set_s(root, TCollection_ExtendedString("enclosure"))
+    for product, name, size, x in parts:
+        label = document.shapes.AddShape(BRepPrimAPI_MakeBox(*size).Shape(), False)
+        TDataStd_Name.Set_s(label, TCollection_ExtendedString(product))
+        place = gp_Trsf()
+        place.SetTranslation(gp_Vec(x, 0, 0))
+        instance = document.shapes.AddComponent(root, label, TopLoc_Location(place))
+        if name:
+            TDataStd_Name.Set_s(instance, TCollection_ExtendedString(name))
+    document.shapes.UpdateAssemblies()
+    writer = STEPCAFControl_Writer()
+    writer.SetNameMode(True)
+    writer.Transfer(document.doc, STEPControl_AsIs)
+    writer.Write(str(path))
+
+
+def test_a_gap_pad_is_no_film(tmp_path):
+    """Unnamed parts with a film's name in a file that is no board: they stay, and the check would miss them."""
+    before, after, without = (tmp_path / f"{n}.step" for n in ("before", "after", "without"))
+    lid, pad = ("lid", None, (50, 30, 2), 0), ("gap_pad", None, (10, 10, 1), 5)
+    _assembly(before, lid, pad)
+    _assembly(without, lid)
+    assert slim_file(before, after).dropped == []
+    assert compare(before, after, workers=1)["same"]
+    found = compare(before, without, workers=1)
+    assert not found["same"] and "gap_pad" in found["missing"][0] and found["left_out"] == []
 
 
 def test_a_file_without_a_face_proves_nothing(tmp_path):
@@ -185,7 +258,7 @@ def test_a_part_that_moved_a_micron_is_seen(slim, tmp_path):
         return text[: point.start()] + "CARTESIAN_POINT('',(8.001,-5.," + text[point.end() :]
 
     found = _changed(slim, tmp_path, move)
-    assert not found["same"] and found["moved"] == ["R2"]
+    assert not found["same"] and [m.split(" ")[0] for m in found["moved"] if "/" not in m.split(" ")[0]] == ["R2"]
 
 
 def test_a_lost_and_a_new_part_are_seen(slim, tmp_path):

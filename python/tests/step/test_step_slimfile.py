@@ -223,18 +223,34 @@ def test_a_part_with_a_films_name_is_a_part(tmp_path):
 
 
 def nested(text: str) -> str:
-    """The pads of DRESSED moved into C1's model: a module that is itself an exported board."""
-    return text.replace("NEXT_ASSEMBLY_USAGE_OCCURRENCE('2','=>[0:1:1:16]','',#5,#200,$)",
-                        "NEXT_ASSEMBLY_USAGE_OCCURRENCE('2','=>0:1:1:16','',#100,#200,$)")  # fmt: skip
+    """The pads and the board of DRESSED moved into C1's model: a module that is itself an exported board."""
+    for old, new in (("=>[0:1:1:16]", "=>0:1:1:16"), ("=>[0:1:1:17]", "=>0:1:1:17")):
+        text = text.replace(f"'{old}','',#5,", f"'{new}','',#100,")
+    return text
 
 
 def test_a_film_inside_a_part_stays_unless_asked_for(tmp_path):
     text, report = slimmed(nested(DRESSED), tmp_path)
-    assert report.dropped == [] and "board_pad" in text
+    assert report.dropped == [] and "board_pad" in text and report.parts == 1
 
     text, report = slimmed(nested(DRESSED), tmp_path, inside=("pads",))
-    assert report.dropped == ["board_pad"] and "board_pad" not in text
+    assert report.dropped == ["board_pad"] and "board_pad" not in text and "board_PCB" in text
     assert report.films == {} and report.films_inside["pads"] > 0
+
+
+@pytest.mark.parametrize("other", ["gap_pad", "Foot_Pads", "front_silkscreen", "other_soldermask"])
+def test_an_unnamed_part_with_a_films_name_stays(other, tmp_path):
+    """
+    OpenCascade calls every unnamed instance by a label, whoever writes the file. A film is one only beside
+    the body of the same board: not in an assembly without one, and not beside another board's.
+    """
+    lone = _HEAD + _product(100, "lid", "1", "", 1.0) + _product(200, other, "2", "=>[0:1:1:3]", 2.0) + _TAIL
+    text, report = slimmed(lone, tmp_path)
+    assert report.dropped == [] and other in text and report.parts == 2
+
+    beside = DRESSED.replace(_TAIL, _product(400, other, "4", "=>[0:1:1:18]", 2.0) + _TAIL)
+    text, report = slimmed(beside, tmp_path)
+    assert report.dropped == ["board_pad"] and other in text and report.parts == 2
 
 
 # ─── What may be stored once ─────────────────────────────────────────────────
@@ -324,6 +340,45 @@ def test_surfaces_with_parameter_curves_stay_their_own(tmp_path):
     assert text.count("PLANE(") == 2
 
 
+MM = "( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) )"
+CM = "( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.CENTI.,.METRE.) )"
+INCH = "( CONVERSION_BASED_UNIT('INCH',#70) LENGTH_UNIT() NAMED_UNIT(*) )"
+RADIAN = "( NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.) )"
+DEGREE = "( CONVERSION_BASED_UNIT('DEGREE',#71) NAMED_UNIT(*) PLANE_ANGLE_UNIT() )"
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "mixed"),
+    [
+        ((MM, RADIAN), (MM, RADIAN), False),
+        ((MM, RADIAN), (MM.replace(" ", ""), RADIAN), False),
+        ((INCH, RADIAN), (INCH, RADIAN), False),
+        ((MM, RADIAN), (INCH, RADIAN), True),
+        ((MM, RADIAN), (CM, RADIAN), True),
+        ((MM, RADIAN), (MM, DEGREE), True),
+    ],
+)
+def test_a_circle_in_inches_is_not_the_one_in_millimetres(one, other, mixed, tmp_path):
+    """The same words in two units are two things, and OpenCascade scales a shared curve once, for both."""
+    context = "( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#{0},#{1})) REPRESENTATION_CONTEXT('','') )"
+    text, report = slimmed(
+        step(f"""#1 = EDGE_CURVE('',#3,#3,#10,.T.); #2 = EDGE_CURVE('',#4,#4,#20,.T.);
+#3 = VERTEX_POINT('',#12); #4 = VERTEX_POINT('',#22);
+#10 = CIRCLE('',#11,1.); #11 = AXIS2_PLACEMENT_3D('',#12,$,$); #12 = CARTESIAN_POINT('',(0.,0.,0.));
+#20 = CIRCLE('',#21,1.); #21 = AXIS2_PLACEMENT_3D('',#22,$,$); #22 = CARTESIAN_POINT('',(0.,0.,0.));
+#30 = SHAPE_REPRESENTATION('',(#1),#40); #31 = SHAPE_REPRESENTATION('',(#2),#41);
+#40 = {context.format(50, 51)}; #41 = {context.format(60, 61)};
+#50 = {one[0]}; #51 = {one[1]}; #60 = {other[0]}; #61 = {other[1]};
+#70 = LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#72); #71 = MEASURE_WITH_UNIT(0.0174532925199,#51); #72 = {MM};
+#80 = STYLED_ITEM('',(#81),#30); #81 = PRESENTATION_STYLE_ASSIGNMENT((#82)); #82 = CURVE_STYLE('',$,$,$);
+#90 = STYLED_ITEM('',(#91),#31); #91 = PRESENTATION_STYLE_ASSIGNMENT((#92)); #92 = CURVE_STYLE('',$,$,$);"""),
+        tmp_path,
+    )
+    assert report.mixed_units is mixed
+    assert text.count("CIRCLE(") == text.count("CARTESIAN_POINT(") == (2 if mixed else 1)
+    assert text.count("CURVE_STYLE(") == 1, "a colour has no unit"
+
+
 def test_names_are_part_of_what_is_said(tmp_path):
     text, _report = slimmed(
         step("""#1 = VERTEX_POINT('',#3); #2 = VERTEX_POINT('',#4);
@@ -394,6 +449,20 @@ def test_what_is_not_understood_is_left_alone(text, says, tmp_path):
     with pytest.raises(NotSlimmed, match=says):
         slim_file(source, target)
     assert [p.name for p in tmp_path.iterdir()] == ["in.step"], "nothing written, nothing left behind"
+
+
+def test_an_entity_after_many_blanks_is_not_lost(tmp_path):
+    """The index looks 32 blanks far. What it missed went without a word where nothing referred to it."""
+    text = step("#1 = LEAF(1.);\n#2 = LEAF(2.);\n#3 = TOP((#1,#2));\n#4 = COLOUR(#2);")
+    for spot in ("#1 =", "#2 =", "#3 =", "#4 ="):
+        for blanks, changed in ((40, " " * 40 + spot), (40, spot[:2] + "\n" * 40 + "=")):
+            source, target = tmp_path / "in.step", tmp_path / "out.step"
+            source.write_text(text.replace(spot, changed))
+            with pytest.raises(NotSlimmed, match="one entity after the other|not an entity"):
+                slim_file(source, target)
+            assert not target.exists(), (spot, blanks)
+    few, _report = slimmed(text.replace("#4 =", " " * 30 + "#4 ="), tmp_path)
+    assert lines(few) == lines(slimmed(text, tmp_path)[0])
 
 
 def test_a_film_tied_to_the_board_itself_does_not_take_it_along(tmp_path):
@@ -493,10 +562,27 @@ def test_the_process_is_stopped_at_its_limits(tmp_path):
         run(FILMED, target, memory_mb=40)  # less than Python and numpy take by themselves
     with pytest.raises(TooBig, match="longer than"):
         run(FILMED, target, seconds=0.05)
+    # Stopped in the middle of its work, not before: a file it takes seconds for.
+    slow = tmp_path / "slow.step.gz"
+    slow.write_bytes(gzip.compress(step("\n".join(f"#{n}=A({n}.);" for n in range(1, 1_200_000))).encode(), 1))
+    with pytest.raises(TooBig, match="longer than"):
+        run(slow, target, seconds=1.5)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["slow.step.gz"], "nothing left beside the target"
     (tmp_path / "bad.step").write_text("hello")
     with pytest.raises(NotSlimmed, match="not a STEP file"):
         run(tmp_path / "bad.step", target)
     assert not target.exists()
+
+
+def test_a_report_is_short_whatever_the_file_calls_its_parts(tmp_path):
+    name = "x" * 1_000_000
+    text = DRESSED.replace("board_", name + "_").replace("C_0402", name)
+    source = tmp_path / "in.step.gz"
+    source.write_bytes(gzip.compress(text.encode()))
+    report = run(source, tmp_path / "out.step")
+
+    assert [len(dropped) for dropped in report.dropped] == [120] and len(str(report.to_dict())) < 2000
+    assert name in (tmp_path / "out.step").read_text()
 
 
 def test_the_films_have_names_people_can_read():
