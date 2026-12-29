@@ -814,18 +814,7 @@ class _TextDocuments:
         return _ColorTools(self.documents)
 
 
-def _text_root(found) -> int | None:
-    """The board's product definition, unwrapped of single-child shells (as `_root`)."""
-    root = found.root
-    for _ in range(4):
-        children = found.children.get(root, [])
-        if len(children) != 1:
-            break
-        inner = children[0].child
-        if len(found.children.get(inner, [])) <= 1 or not np.allclose(children[0].placement, np.eye(4)):
-            break
-        root = inner
-    return root
+_text_root = stepindex.board_root
 
 
 def _read_text(data: bytes, store, documents=None):

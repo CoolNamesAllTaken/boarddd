@@ -1,6 +1,6 @@
 """The ``[step]`` extra: its dependencies, checked once, and the settings its modules read.
 
-``boarddd.step``'s OCP modules (occ, split, work, measure, fingerprint, hlr, cache, index, cli) need
+``boarddd.step``'s OCP modules (occ, split, work, measure, fingerprint, hlr, cache, slimcheck, cli) need
 ``pip install "boarddd[step]"``: cadquery-ocp (OpenCascade, LGPL-2.1, about 440 MB, never vendored), numpy
 and shapely. Importing one without them raises an ImportError that names the extra; the stdlib modules
 (text, slim, modelfile, registration) never need it.

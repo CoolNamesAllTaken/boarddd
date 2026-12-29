@@ -17,6 +17,12 @@ What is on it, and why:
   D1     LED_D3.0mm (THT): a domed top, leads through the board
   Q1     SOT-23 with its model offset by (0.5, 0.2, 0) mm: the offset has to be recovered
 
+tiny-films.step.gz is the same board with everything KiCad can put into a STEP file: `make_board.py OUT_DIR films`
+adds two tracks, two vias and a filled zone, then
+
+    kicad-cli pcb export step -f --include-pads --include-tracks --include-zones --include-silkscreen \\
+        --include-soldermask -o tiny-films.step OUT_DIR/tiny.kicad_pcb     (and gzip -9 -n)
+
 Source: magpie `tests/step/fixtures_occ/make_board.py` at internal `claud/magpie` `3a0374d3` (synthetic).
 """
 
@@ -52,7 +58,34 @@ PARTS = [
 ]
 
 
-def main(out: str) -> None:
+def copper(board) -> None:
+    """Two tracks, two vias and a filled zone: the copper a board has beside its pads."""
+    net = pcbnew.NETINFO_ITEM(board, "GND")
+    board.Add(net)
+    for start, end in (((3, 8), (19, 8)), ((3, 16), (12, 17))):
+        track = pcbnew.PCB_TRACK(board)
+        track.SetStart(pcbnew.VECTOR2I_MM(*start))
+        track.SetEnd(pcbnew.VECTOR2I_MM(*end))
+        track.SetWidth(pcbnew.FromMM(0.25))
+        track.SetLayer(pcbnew.F_Cu)
+        track.SetNet(net)
+        board.Add(track)
+        via = pcbnew.PCB_VIA(board)
+        via.SetPosition(pcbnew.VECTOR2I_MM(*end))
+        via.SetDrill(pcbnew.FromMM(0.3))
+        via.SetWidth(pcbnew.FromMM(0.6))
+        via.SetNet(net)
+        board.Add(via)
+    zone = pcbnew.ZONE(board)
+    zone.SetLayer(pcbnew.B_Cu)
+    zone.SetNet(net)
+    corners = pcbnew.VECTOR_VECTOR2I([pcbnew.VECTOR2I_MM(*at) for at in ((1, 1), (21, 1), (21, 10), (1, 10))])
+    zone.AddPolygon(corners)
+    board.Add(zone)
+    pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+
+
+def main(out: str, films: bool = False) -> None:
     board = pcbnew.BOARD()
     for ref, library, name, x, y, rotation, bottom, model, offset in PARTS:
         footprint = pcbnew.FootprintLoad(os.path.join(ROOT, f"{library}.pretty"), name)
@@ -78,9 +111,11 @@ def main(out: str) -> None:
     outline.SetEnd(pcbnew.VECTOR2I_MM(22, 25))
     outline.SetLayer(pcbnew.Edge_Cuts)
     board.Add(outline)
+    if films:
+        copper(board)
     os.makedirs(out, exist_ok=True)
     pcbnew.SaveBoard(os.path.join(out, "tiny.kicad_pcb"), board)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], films=sys.argv[2:] == ["films"])
